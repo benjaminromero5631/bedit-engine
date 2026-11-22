@@ -7,6 +7,9 @@
   "scripts": { "start": "node src/server.js", "test": "node --test", "smoke": "node scripts/e2e-smoke.mjs" },
   "dependencies": {
     "@napi-rs/canvas": "^0.1.80",
+    "@tensorflow/tfjs": "^4.22.0",
+    "@tensorflow/tfjs-backend-wasm": "^4.22.0",
+    "@vladmandic/face-api": "^1.7.15",
     "busboy": "^1.6.0"
   }
 }

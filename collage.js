@@ -11,6 +11,7 @@ import { makePlan, replan } from './core/plan.js';
 import { renderCollageVideo } from './collageRender.js';
 import { listCollageImages, collageImageFile } from './collageImages.js';
 import { chooseCollageMode, chooseCollageImages, buildDynamicSchedule, chooseSubtitleStyles } from './collageSelect.js';
+import { detectFacePosition } from './collageFace.js';
 
 const ROOT = path.join(process.env.DATA_DIR || '/data', 'collage');
 const DRAFTS = path.join(ROOT, 'drafts');
@@ -84,7 +85,8 @@ export async function createCollageDraft({ filename, ext, title }) {
     if (info.duration > 125) throw new Error('El video dura más de 2 minutos');
     const plan = await buildPlanFor(dir, input, info);
     const library = await listCollageImages();
-    const { count, mode, position } = chooseCollageMode();
+    const { count, mode, position: randomPosition } = chooseCollageMode();
+    const position = (await detectFacePosition({ input, info })) || randomPosition;
     const { imageIds, warning } = chooseCollageImages({ library, words: plan.words, count, mode });
     const subtitleStyles = chooseSubtitleStyles(plan.phrases.length);
     const schedule = mode === 'dinamico' ? buildDynamicSchedule(info.duration) : null;
@@ -159,7 +161,15 @@ export async function regenerateCollageDraft(id) {
   if (!draft) throw new Error('No existe ese borrador');
   if (['renderizando', 'en_cola'].includes(draft.status)) throw new Error('Este video se está procesando; espera a que termine.');
   const library = await listCollageImages();
-  const { count, mode, position } = chooseCollageMode();
+  const { count, mode, position: randomPosition } = chooseCollageMode();
+  let position = randomPosition;
+  try {
+    const dir = draftDir(draft.id);
+    const ext = (await fs.readdir(dir)).find((f) => f.startsWith('input.'))?.split('.').pop() || 'mp4';
+    const input = path.join(dir, `input.${ext}`);
+    const info = await probe(input);
+    position = (await detectFacePosition({ input, info })) || randomPosition;
+  } catch { /* si falla, se queda con la elección al azar */ }
   const { imageIds, warning } = chooseCollageImages({ library, words: draft.words, count, mode });
   draft.count = count; draft.mode = mode; draft.position = position; draft.images = imageIds; draft.warning = warning;
   draft.schedule = mode === 'dinamico' ? buildDynamicSchedule(draft.phrases.length ? draft.phrases[draft.phrases.length - 1].end : 20) : null;

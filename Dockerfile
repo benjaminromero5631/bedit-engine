@@ -13,13 +13,14 @@ COPY package.json package-lock.json ./
 RUN npm install --omit=dev
 
 # Los archivos están sueltos en el repo; aquí se ordenan en sus carpetas
-RUN mkdir -p src/core python fonts
+RUN mkdir -p src/core python fonts models
 COPY cuts.js config.js draw.js plan.js ./src/core/
-COPY server.js jobs.js pipeline.js render.js media.js transcribe.js fonts.js review.js broll.js phraseBroll.js phraseBrollReview.js collageImages.js collageImagesReview.js collageSelect.js collageRender.js collage.js collageReview.js ./src/
+COPY server.js jobs.js pipeline.js render.js media.js transcribe.js fonts.js review.js broll.js phraseBroll.js phraseBrollReview.js collageImages.js collageImagesReview.js collageSelect.js collageRender.js collage.js collageReview.js collageFace.js ./src/
 COPY transcribe.py ./python/
 COPY *.woff2 ./fonts/
 COPY *.ttf ./fonts/
 COPY Montserrat-OFL.txt ./fonts/
+COPY models/ ./models/
 
 ENV NODE_ENV=production \
     DATA_DIR=/data \

@@ -48,12 +48,12 @@ export function chooseCollageImages({ library, words, count, mode }) {
   return { imageIds: ordered.slice(0, poolSize).map((x) => x.id), warning };
 }
 
-/** Calendario de cambio para modo dinámico: rápido (1.5-3s) en los primeros ~10s, más espaciado después. */
+/** Calendario de cambio para modo dinámico: cada 4-5s, parejo durante todo el video. */
 export function buildDynamicSchedule(duration) {
   const points = [0];
   let t = 0;
   while (t < duration) {
-    t += t < 10 ? 1.5 + Math.random() * 1.5 : 4 + Math.random() * 3;
+    t += 4 + Math.random();
     if (t < duration) points.push(t);
   }
   return points;

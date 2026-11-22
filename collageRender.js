@@ -91,9 +91,22 @@ function bandRect(position, rows) {
   const bandH = rows === 1 ? H * 0.115 : H * 0.195;
   return { x: marginX, y: H - bandH - H * 0.045, w: W - marginX * 2, h: bandH, gap };
 }
+// Nunca recorta más de lo necesario: si la celda es mucho más angosta/ancha que la
+// imagen, en vez de cortar el excedente (cover) la encoge completa (contain) y
+// rellena el espacio sobrante con un fondo oscuro, en vez de "comerse" la imagen.
+const MAX_CROP = 1.35; // tolera hasta ~35% de recorte antes de pasar a "contain"
 function drawCover(ctx, img, x, y, w, h) {
-  const scale = Math.max(w / img.width, h / img.height);
-  const sw = w / scale, sh = h / scale;
+  const coverScale = Math.max(w / img.width, h / img.height);
+  const containScale = Math.min(w / img.width, h / img.height);
+  const needed = coverScale / containScale; // cuánto habría que recortar para llenar la celda
+  if (needed > MAX_CROP) {
+    ctx.fillStyle = '#0c0e12';
+    ctx.fillRect(x, y, w, h);
+    const dw = img.width * containScale, dh = img.height * containScale;
+    ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+    return;
+  }
+  const sw = w / coverScale, sh = h / coverScale;
   const sx = (img.width - sw) / 2, sy = (img.height - sh) / 2;
   ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
 }

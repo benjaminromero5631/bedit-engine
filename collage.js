@@ -31,7 +31,7 @@ async function saveDraft(draft) {
 }
 function publicDraft(d) {
   return { id: d.id, status: d.status, progress: d.progress, error: d.error, title: d.title, count: d.count, mode: d.mode, position: d.position,
-    duration: d.duration, warning: d.warning, approved: !!d.approved, published: !!d.published, createdAt: d.createdAt };
+    duration: d.duration, warning: d.warning, approved: !!d.approved, published: !!d.published, createdAt: d.createdAt, renderVersion: d.renderVersion || 0 };
 }
 
 export async function initCollage() {
@@ -145,7 +145,7 @@ async function pumpCollageRenders() {
       draft.status = 'renderizando'; draft.progress = 0.03; await saveDraft(draft);
       const stats = await renderDraftFile(draft);
       const latest = await readDraftRaw(draft.id);
-      if (latest) { latest.status = 'listo'; latest.progress = 1; latest.error = null; latest.duration = stats.duration; await saveDraft(latest); }
+      if (latest) { latest.status = 'listo'; latest.progress = 1; latest.error = null; latest.duration = stats.duration; latest.renderVersion = (latest.renderVersion || 0) + 1; await saveDraft(latest); }
     } catch (error) {
       const latest = await readDraftRaw(draft.id);
       if (latest) { latest.status = 'error'; latest.progress = 0; latest.error = String(error.message || error).slice(0, 1200); await saveDraft(latest); }

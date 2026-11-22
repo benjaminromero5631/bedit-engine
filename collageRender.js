@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { PRESET } from './core/config.js';
-import { drawSubtitle } from './core/draw.js';
+import { drawSubtitle, plainText } from './core/draw.js';
 import { outToSrc } from './core/cuts.js';
 import { registerFonts } from './fonts.js';
 import { run, lowPriority, alignFilter, measureLoudnorm, integratedLufs } from './media.js';
@@ -82,13 +82,14 @@ async function buildVoice(dir, input, info, q) {
 
 function gridLayout(count) { return count === 6 ? { cols: 3, rows: 2 } : { cols: count, rows: 1 }; }
 function bandRect(position, rows) {
-  const marginX = W * 0.045, gap = W * 0.018;
+  // Tiras chicas (como en los reels de referencia): no deben tapar la cara.
+  const marginX = W * 0.045, gap = W * 0.012;
   if (position === 'arriba') {
-    const bandH = rows === 1 ? H * 0.27 : H * 0.40;
-    return { x: marginX, y: H * 0.055, w: W - marginX * 2, h: bandH, gap };
+    const bandH = rows === 1 ? H * 0.135 : H * 0.22;
+    return { x: marginX, y: H * 0.045, w: W - marginX * 2, h: bandH, gap };
   }
-  const bandH = rows === 1 ? H * 0.17 : H * 0.29;
-  return { x: marginX, y: H - bandH - H * 0.05, w: W - marginX * 2, h: bandH, gap };
+  const bandH = rows === 1 ? H * 0.115 : H * 0.195;
+  return { x: marginX, y: H - bandH - H * 0.045, w: W - marginX * 2, h: bandH, gap };
 }
 function drawCover(ctx, img, x, y, w, h) {
   const scale = Math.max(w / img.width, h / img.height);
@@ -177,7 +178,7 @@ export async function renderCollageVideo({ dir, input, info, plan, collagePlan, 
         const word = (plan.words || []).find((w) => tSrc >= w.start - 1e-3 && tSrc < w.end + 1e-3 && w.start >= phrase.start - 0.05 && w.end <= phrase.end + 0.05);
         if (word) { drawSubtitle(g, W, H, (word.clean || '').toUpperCase(), KARAOKE_STYLE); drew = true; }
       } else {
-        drawSubtitle(g, W, H, phrase.text, PRESET.subtitle);
+        drawSubtitle(g, W, H, plainText(phrase.text), PRESET.subtitle);
         drew = true;
       }
     }

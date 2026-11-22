@@ -70,7 +70,7 @@ function streamFile(req, res, file, type, name, disposition = 'attachment') {
   let st;
   try { st = fs.statSync(file); } catch { return send(res, 404, { error: 'No existe' }); }
   const range = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
-  const head = { 'content-type': type, 'accept-ranges': 'bytes', 'content-disposition': `${disposition}; filename="${name}"` };
+  const head = { 'content-type': type, 'accept-ranges': 'bytes', 'cache-control': 'no-store', 'content-disposition': `${disposition}; filename="${name}"` };
   if (range) {
     const a = range[1] ? Number(range[1]) : 0, b = range[2] ? Math.min(Number(range[2]), st.size - 1) : st.size - 1;
     res.writeHead(206, { ...head, 'content-range': `bytes ${a}-${b}/${st.size}`, 'content-length': b - a + 1 });

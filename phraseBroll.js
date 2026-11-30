@@ -284,14 +284,15 @@ function drawPhrase(phrase, outPath, fontStyle = 'montserrat') {
   registerFonts();
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext('2d');
-  const weight = fontStyle === 'montserrat-heavy' ? 800 : 600;
-  const outlined = fontStyle === 'montserrat-heavy';
-  const family = outlined ? '"Montserrat ExtraBold"' : '"Montserrat SemiBold"';
+  // Tipografía unificada con el resto del formato (Inter), en vez de Montserrat.
+  const weight = fontStyle === 'montserrat-heavy' ? 900 : 700;
+  const outlined = false;
+  const family = 'Inter';
   const manualLines = String(phrase || '').replace(/\r\n?/g, '\n').trim().split('\n');
   let px = 46;
   let lines = [];
   const wrap = (size) => {
-      ctx.font = `${weight} ${size}px ${family}, Montserrat, sans-serif`;
+      ctx.font = `${weight} ${size}px ${family}, sans-serif`;
     const result = [];
     for (const manualLine of manualLines) {
       const words = manualLine.trim().split(/[\t ]+/).filter(Boolean);
@@ -309,8 +310,8 @@ function drawPhrase(phrase, outPath, fontStyle = 'montserrat') {
   lines = wrap(px);
   while ((lines.some((line) => ctx.measureText(line).width > W * 0.88) || lines.length * px * 1.18 > H * 0.72) && px > 22) { px -= 2; lines = wrap(px); }
   const lineH = px * 1.18, y0 = H / 2 - ((lines.length - 1) * lineH) / 2;
-  ctx.save(); ctx.font = `${weight} ${px}px ${family}, Montserrat, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
-  ctx.shadowColor = 'rgba(0,0,0,0.72)'; ctx.shadowBlur = 5; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 2;
+  ctx.save(); ctx.font = `${weight} ${px}px ${family}, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
+  ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = px * 0.32; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = px * 0.06;
   if (outlined) { ctx.strokeStyle = 'rgba(0,0,0,0.9)'; ctx.lineWidth = 4; ctx.lineJoin = 'round'; }
   lines.forEach((line, i) => {
     if (!line) return;

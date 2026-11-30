@@ -21,6 +21,11 @@ const f4 = (x) => Number(x).toFixed(5);
 
 const KARAOKE_STYLE = { fontFamily: 'Inter', fontWeight: 900, sizePct: 0.05, tracking: -0.02, maxLines: 1, maxWidthPct: 0.86, lineHeight: 1.18, fill: '#ffffff', shadow: { color: 'rgba(0,0,0,0.55)', blur: 0.32, offsetY: 0.06 } };
 const TITLE_STYLE = { fontFamily: 'Inter', fontWeight: 800, sizePct: 0.034, tracking: -0.02, maxLines: 2, maxWidthPct: 0.84, lineHeight: 1.16, fill: '#ffffff', shadow: { color: 'rgba(0,0,0,0.55)', blur: 0.3, offsetY: 0.05 } };
+// Posición vertical de los subtítulos en este formato (distinta del Talking Head,
+// que usa PRESET.subtitle.centerYPct): más arriba y centrada. El collage de abajo
+// se ancla justo debajo de este punto.
+const SUBTITLE_Y = 0.50;
+const SUBTITLE_POS = { x: 0.5, y: SUBTITLE_Y };
 
 function zoomExpr(events) {
   if (!events.length) return '1';
@@ -89,7 +94,7 @@ function bandRect(position, rows) {
     return { x: marginX, y: H * 0.045, w: W - marginX * 2, h: bandH, gap };
   }
   const bandH = rows === 1 ? H * 0.115 : H * 0.195;
-  return { x: marginX, y: H - bandH - H * 0.045, w: W - marginX * 2, h: bandH, gap };
+  return { x: marginX, y: H * (SUBTITLE_Y + 0.065), w: W - marginX * 2, h: bandH, gap };
 }
 // Nunca recorta más de lo necesario: si la celda es mucho más angosta/ancha que la
 // imagen, en vez de cortar el excedente (cover) la encoge completa (contain) y
@@ -189,9 +194,9 @@ export async function renderCollageVideo({ dir, input, info, plan, collagePlan, 
       const phrase = ps[phraseIdx];
       if (style === 'karaoke') {
         const word = (plan.words || []).find((w) => tSrc >= w.start - 1e-3 && tSrc < w.end + 1e-3 && w.start >= phrase.start - 0.05 && w.end <= phrase.end + 0.05);
-        if (word) { drawSubtitle(g, W, H, (word.clean || '').toUpperCase(), KARAOKE_STYLE); drew = true; }
+        if (word) { drawSubtitle(g, W, H, (word.clean || '').toUpperCase(), KARAOKE_STYLE, SUBTITLE_POS); drew = true; }
       } else {
-        drawSubtitle(g, W, H, plainText(phrase.text), PRESET.subtitle);
+        drawSubtitle(g, W, H, plainText(phrase.text), PRESET.subtitle, SUBTITLE_POS);
         drew = true;
       }
     }

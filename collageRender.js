@@ -24,7 +24,7 @@ const TITLE_STYLE = { fontFamily: 'Inter', fontWeight: 800, sizePct: 0.034, trac
 // Posición vertical de los subtítulos en este formato (distinta del Talking Head,
 // que usa PRESET.subtitle.centerYPct): más arriba y centrada. El collage de abajo
 // se ancla justo debajo de este punto.
-const SUBTITLE_Y = 0.50;
+const SUBTITLE_Y = 0.58;
 const SUBTITLE_POS = { x: 0.5, y: SUBTITLE_Y };
 
 function zoomExpr(events) {
@@ -90,27 +90,16 @@ function bandRect(position, rows) {
   // Tiras chicas (como en los reels de referencia): no deben tapar la cara.
   const marginX = W * 0.045, gap = W * 0.012;
   if (position === 'arriba') {
-    const bandH = rows === 1 ? H * 0.135 : H * 0.22;
-    return { x: marginX, y: H * 0.045, w: W - marginX * 2, h: bandH, gap };
+    const bandH = rows === 1 ? H * 0.16 : H * 0.25;
+    return { x: marginX, y: H * 0.075, w: W - marginX * 2, h: bandH, gap };
   }
-  const bandH = rows === 1 ? H * 0.115 : H * 0.195;
-  return { x: marginX, y: H * (SUBTITLE_Y + 0.065), w: W - marginX * 2, h: bandH, gap };
+  const bandH = rows === 1 ? H * 0.14 : H * 0.22;
+  return { x: marginX, y: H * (SUBTITLE_Y + 0.085), w: W - marginX * 2, h: bandH, gap };
 }
-// Nunca recorta más de lo necesario: si la celda es mucho más angosta/ancha que la
-// imagen, en vez de cortar el excedente (cover) la encoge completa (contain) y
-// rellena el espacio sobrante con un fondo oscuro, en vez de "comerse" la imagen.
-const MAX_CROP = 1.35; // tolera hasta ~35% de recorte antes de pasar a "contain"
+// Siempre llena la celda completa (cover), sin bandas negras: se prioriza que
+// la imagen se vea grande y nítida por sobre no recortarla.
 function drawCover(ctx, img, x, y, w, h) {
   const coverScale = Math.max(w / img.width, h / img.height);
-  const containScale = Math.min(w / img.width, h / img.height);
-  const needed = coverScale / containScale; // cuánto habría que recortar para llenar la celda
-  if (needed > MAX_CROP) {
-    ctx.fillStyle = '#0c0e12';
-    ctx.fillRect(x, y, w, h);
-    const dw = img.width * containScale, dh = img.height * containScale;
-    ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
-    return;
-  }
   const sw = w / coverScale, sh = h / coverScale;
   const sx = (img.width - sw) / 2, sy = (img.height - sh) / 2;
   ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);

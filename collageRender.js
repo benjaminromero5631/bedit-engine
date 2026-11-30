@@ -104,19 +104,27 @@ function drawCover(ctx, img, x, y, w, h) {
   const sx = (img.width - sw) / 2, sy = (img.height - sh) / 2;
   ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
 }
+// Las fotos de la biblioteca son verticales: las celdas deben respetar esa
+// proporción (más altas que anchas) en vez de estirarse para llenar el ancho.
+const CELL_ASPECT = 0.74; // ancho/alto de cada celda (retrato, tipo 3:4)
 function drawCollage(ctx, images, position, count, title) {
   const { cols, rows } = gridLayout(count);
   const band = bandRect(position, rows);
-  const cellW = (band.w - band.gap * (cols - 1)) / cols;
-  const cellH = (band.h - band.gap * (rows - 1)) / rows;
+  let cellH = (band.h - band.gap * (rows - 1)) / rows;
+  let cellW = cellH * CELL_ASPECT;
+  const naturalW = cols * cellW + band.gap * (cols - 1);
+  if (naturalW > band.w) { const scale = band.w / naturalW; cellW *= scale; cellH *= scale; }
+  const gridW = cols * cellW + band.gap * (cols - 1);
+  const gridH = rows * cellH + band.gap * (rows - 1);
+  const startX = band.x + (band.w - gridW) / 2;
   images.forEach((img, i) => {
     if (!img) return;
     const col = i % cols, row = Math.floor(i / cols);
-    const x = band.x + col * (cellW + band.gap), y = band.y + row * (cellH + band.gap);
+    const x = startX + col * (cellW + band.gap), y = band.y + row * (cellH + band.gap);
     drawCover(ctx, img, x, y, cellW, cellH);
   });
   if (title) {
-    const yFrac = position === 'arriba' ? (band.y + band.h) / H + 0.035 : 0.065;
+    const yFrac = position === 'arriba' ? (band.y + gridH) / H + 0.035 : 0.065;
     drawSubtitle(ctx, W, H, title, TITLE_STYLE, { x: 0.5, y: yFrac });
   }
 }

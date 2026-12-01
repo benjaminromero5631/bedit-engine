@@ -107,16 +107,26 @@ function drawCover(ctx, img, x, y, w, h) {
 // Las fotos de la biblioteca son verticales: las celdas deben respetar esa
 // proporción (más altas que anchas) en vez de estirarse para llenar el ancho.
 const CELL_ASPECT = 0.74; // ancho/alto de cada celda (retrato, tipo 3:4)
-function drawCollage(ctx, images, position, count, title) {
+// imageScale: control manual ("Tamaño de imágenes" en la revisión, 1 = tamaño
+// por defecto). Agranda o achica las celdas todas juntas y centradas, sin
+// tocar código. Topes de seguridad para que nunca se salga de pantalla ni
+// tape el subtítulo.
+function drawCollage(ctx, images, position, count, title, imageScale) {
   const { cols, rows } = gridLayout(count);
   const band = bandRect(position, rows);
   let cellH = (band.h - band.gap * (rows - 1)) / rows;
   let cellW = cellH * CELL_ASPECT;
   const naturalW = cols * cellW + band.gap * (cols - 1);
-  if (naturalW > band.w) { const scale = band.w / naturalW; cellW *= scale; cellH *= scale; }
-  const gridW = cols * cellW + band.gap * (cols - 1);
-  const gridH = rows * cellH + band.gap * (rows - 1);
-  const startX = band.x + (band.w - gridW) / 2;
+  if (naturalW > band.w) { const fit = band.w / naturalW; cellW *= fit; cellH *= fit; }
+  const scale = Number.isFinite(imageScale) && imageScale > 0 ? imageScale : 1;
+  cellW *= scale; cellH *= scale;
+  const maxW = W * 0.96;
+  const maxBottom = position === 'arriba' ? H * (SUBTITLE_Y - 0.03) : H * 0.97;
+  let gridW = cols * cellW + band.gap * (cols - 1);
+  let gridH = rows * cellH + band.gap * (rows - 1);
+  if (gridW > maxW) { const fit = maxW / gridW; cellW *= fit; cellH *= fit; gridW *= fit; gridH *= fit; }
+  if (band.y + gridH > maxBottom) { const fit = Math.max(0.1, (maxBottom - band.y) / gridH); cellW *= fit; cellH *= fit; gridW *= fit; gridH *= fit; }
+  const startX = (W - gridW) / 2;
   images.forEach((img, i) => {
     if (!img) return;
     const col = i % cols, row = Math.floor(i / cols);
@@ -199,7 +209,7 @@ export async function renderCollageVideo({ dir, input, info, plan, collagePlan, 
       }
     }
     const win = windowAt(tSrc, schedule, windowSequence);
-    drawCollage(g, win.map((idx) => images[idx]), collagePlan.position, collagePlan.count, collagePlan.title);
+    drawCollage(g, win.map((idx) => images[idx]), collagePlan.position, collagePlan.count, collagePlan.title, collagePlan.imageScale);
     drew = true;
     const d = g.getImageData(0, 0, W, H).data;
     const buf = drew ? Buffer.from(d.buffer, d.byteOffset, d.byteLength) : blank;

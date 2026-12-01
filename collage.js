@@ -30,8 +30,12 @@ async function saveDraft(draft) {
   await fs.writeFile(tmp, JSON.stringify(draft, (k, v) => (typeof v === 'number' ? round(v) : v), 1));
   await fs.rename(tmp, file);
 }
+const DEFAULT_IMAGE_SCALE = 1;
+const clampImageScale = (x) => Math.min(1.6, Math.max(0.6, Number(x) || DEFAULT_IMAGE_SCALE));
+
 function publicDraft(d) {
   return { id: d.id, status: d.status, progress: d.progress, error: d.error, title: d.title, count: d.count, mode: d.mode, position: d.position,
+    imageScale: d.imageScale ?? DEFAULT_IMAGE_SCALE,
     duration: d.duration, warning: d.warning, approved: !!d.approved, published: !!d.published, createdAt: d.createdAt, renderVersion: d.renderVersion || 0 };
 }
 
@@ -92,7 +96,7 @@ export async function createCollageDraft({ filename, ext, title }) {
     const schedule = mode === 'dinamico' ? buildDynamicSchedule(info.duration) : null;
     const draft = {
       id, status: 'en_cola', progress: 0, error: null, title: String(title || '').slice(0, 120) || null,
-      count, mode, position, images: imageIds, subtitleStyles, schedule, warning,
+      count, mode, position, imageScale: DEFAULT_IMAGE_SCALE, images: imageIds, subtitleStyles, schedule, warning,
       words: plan.words, phrases: plan.phrases, cuts: plan.cuts, zoomEvents: plan.zoomEvents, seed: plan.seed,
       duration: null, approved: false, published: false, createdAt: new Date().toISOString(),
     };
@@ -132,7 +136,7 @@ async function renderDraftFile(draft) {
     if (!file) throw new Error('Una de las imágenes elegidas ya no está en la biblioteca. Vuelve a mezclar.');
     images.push({ id: imgId, file });
   }
-  const collagePlan = { count: draft.count, mode: draft.mode, position: draft.position, title: draft.title, images, subtitleStyles: draft.subtitleStyles, schedule: draft.schedule || [0] };
+  const collagePlan = { count: draft.count, mode: draft.mode, position: draft.position, title: draft.title, images, subtitleStyles: draft.subtitleStyles, schedule: draft.schedule || [0], imageScale: draft.imageScale ?? DEFAULT_IMAGE_SCALE };
   const onProgress = (p) => { draft.progress = p; void saveDraft(draft).catch(() => {}); };
   const stats = await renderCollageVideo({ dir, input, info, plan, collagePlan, onProgress });
   return stats;
@@ -178,13 +182,14 @@ export async function regenerateCollageDraft(id) {
   return publicDraft(draft);
 }
 
-export async function editCollageDraft(id, { title, position, mode, images } = {}) {
+export async function editCollageDraft(id, { title, position, mode, images, imageScale } = {}) {
   const draft = await readDraftRaw(id);
   if (!draft) throw new Error('No existe ese borrador');
   if (['renderizando', 'en_cola'].includes(draft.status)) throw new Error('Este video se está procesando; espera a que termine.');
   if (title !== undefined) draft.title = String(title || '').slice(0, 120) || null;
   if (position && ['arriba', 'abajo'].includes(position)) draft.position = position;
   if (mode && ['fijo', 'dinamico'].includes(mode)) draft.mode = mode;
+  if (imageScale !== undefined) draft.imageScale = clampImageScale(imageScale);
   if (Array.isArray(images) && images.length) { draft.images = images.slice(0, 24); draft.count = Math.min(draft.count, draft.images.length) || draft.count; }
   if (draft.mode === 'dinamico' && draft.images.length <= draft.count) {
     // El pool se había elegido para modo fijo (mismo tamaño que count, sin

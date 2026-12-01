@@ -292,6 +292,7 @@ function render(d) {
     '<div class="legend" style="margin:6px 0 0">Click en una pista para aplicarla al toque (queda de fondo, bajo volumen, sin tapar tu voz). Dale play al video para escucharla ya mezclada. ★ = predeterminada para videos nuevos.</div>' +
     '<div class="mlist" id="mList"><span class="msg">Cargando…</span></div></div>';
   h += '<div class="bar">';
+  if (st !== 'eliminado') h += '<button id="sendCollage">➡️ Enviar a Talking Head + Collage</button>';
   if (d.editable) h += '<button class="pri" id="apply" disabled>Aplicar cambios</button>';
   if (st === 'pendiente') h += '<button id="approve">Aprobar ✔</button><button class="dng" id="del">Eliminar</button>';
   else if (st === 'aprobado') h += '<button class="pri" id="publish">Marcar como publicado</button><button id="restore">Devolver a pendientes</button><button class="dng" id="del">Eliminar</button>';
@@ -330,6 +331,17 @@ function render(d) {
   if (unpublish) unpublish.onclick = function () { setState('aprobado'); };
   if (dl) dl.onclick = function () { if (confirm('¿Mandar este video a Eliminados?')) setState('eliminado'); };
   if (rs) rs.onclick = function () { setState('pendiente'); };
+  var sc = document.getElementById('sendCollage');
+  if (sc) sc.onclick = function () {
+    if (!confirm('¿Enviar el video original (sin cortes) a Talking Head + Collage? Se crea un borrador nuevo allí; este video no se toca.')) return;
+    sc.disabled = true; sc.textContent = 'Enviando…';
+    api('/jobs/' + cur + '/send-to-collage', { method: 'POST' }).then(function () {
+      sc.textContent = 'Enviado ✔ — revísalo en Talking Head + Collage';
+    }).catch(function (e) {
+      sc.disabled = false; sc.textContent = '➡️ Enviar a Talking Head + Collage';
+      alert('No se pudo enviar: ' + e.message);
+    });
+  };
 }
 
 function drawBrollSection() {

@@ -479,7 +479,7 @@ const server = http.createServer(async (req, res) => {
       }
       return send(res, 200, { ok: true, removed, skipped });
     }
-    m = p.match(/^\/jobs\/([a-f0-9]{16})(?:\/(result|project|rerender|input|envelope|review|edit|approve|state|music|cancel))?$/);
+    m = p.match(/^\/jobs\/([a-f0-9]{16})(?:\/(result|project|rerender|input|envelope|review|edit|approve|state|music|cancel|send-to-collage))?$/);
     if (m) {
       const [, id, sub] = m;
       const job = await readJob(id);
@@ -488,6 +488,25 @@ const server = http.createServer(async (req, res) => {
       if (sub === 'cancel' && req.method === 'POST') {
         const result = await cancelJob(id);
         return send(res, result.status, result.ok ? { ok: true, status: result.job.status } : { error: result.error });
+      }
+      if (sub === 'send-to-collage' && req.method === 'POST') {
+        // Reusa el video original (sin cortes) de este trabajo de Talking Head
+        // como insumo de un borrador nuevo de Talking Head + collage. Se copia
+        // tal cual (sin recodificar) para no perder calidad; Collage transcribe
+        // y arma su propio plan desde cero, igual que con cualquier subida.
+        const sourceExt = path.extname(job.input || '').replace(/^\./, '').toLowerCase() || 'mp4';
+        const sourcePath = path.join(dir, job.input || `input.${sourceExt}`);
+        const temp = path.join(COLLAGE_ROOT, `.upload-${crypto.randomBytes(6).toString('hex')}`);
+        try {
+          await fsp.access(sourcePath);
+          await fsp.mkdir(COLLAGE_ROOT, { recursive: true });
+          await fsp.copyFile(sourcePath, temp);
+          const draft = await createCollageDraft({ filename: temp, ext: sourceExt, title: job.name || null });
+          return send(res, 202, { id: draft.id, status: draft.status });
+        } catch (e) {
+          await fsp.rm(temp, { force: true });
+          return send(res, 400, { error: e.message || 'No se pudo enviar este video a Collage' });
+        }
       }
       if (!sub && req.method === 'GET') { const { callbackUrl, ...pub } = job; return send(res, 200, pub); }
       if (!sub && req.method === 'DELETE') { await fsp.rm(dir, { recursive: true, force: true }); return send(res, 200, { ok: true }); }

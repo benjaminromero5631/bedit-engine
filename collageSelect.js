@@ -26,7 +26,7 @@ function scoreImage(terms, tags) {
 
 /** Elige cuántas imágenes van, si el collage es fijo o dinámico, y si va arriba o abajo. */
 export function chooseCollageMode() {
-  const count = [2, 3, 6][rand(3)];
+  const count = [1, 2, 3][rand(3)];
   const mode = rand(2) ? 'dinamico' : 'fijo';
   const position = rand(2) ? 'arriba' : 'abajo';
   return { count, mode, position };

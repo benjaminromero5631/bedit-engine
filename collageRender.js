@@ -13,7 +13,7 @@ import { outToSrc } from './core/cuts.js';
 import { registerFonts } from './fonts.js';
 import { run, lowPriority, alignFilter, measureLoudnorm, integratedLufs } from './media.js';
 import { quantizeKeep } from './render.js';
-import { windowAt } from './collageSelect.js';
+import { windowAt, buildWindowSequence } from './collageSelect.js';
 
 const FPS = PRESET.output.fps;
 const W = PRESET.output.width, H = PRESET.output.height;
@@ -87,13 +87,13 @@ async function buildVoice(dir, input, info, q) {
 
 function gridLayout(count) { return count === 6 ? { cols: 3, rows: 2 } : { cols: count, rows: 1 }; }
 function bandRect(position, rows) {
-  // Tiras chicas (como en los reels de referencia): no deben tapar la cara.
-  const marginX = W * 0.045, gap = W * 0.012;
+  // Usa la mayor parte del ancho/alto disponible: las imágenes deben verse grandes.
+  const marginX = W * 0.035, gap = W * 0.012;
   if (position === 'arriba') {
-    const bandH = rows === 1 ? H * 0.16 : H * 0.25;
-    return { x: marginX, y: H * 0.075, w: W - marginX * 2, h: bandH, gap };
+    const bandH = rows === 1 ? H * 0.22 : H * 0.33;
+    return { x: marginX, y: H * 0.07, w: W - marginX * 2, h: bandH, gap };
   }
-  const bandH = rows === 1 ? H * 0.14 : H * 0.22;
+  const bandH = rows === 1 ? H * 0.2 : H * 0.3;
   return { x: marginX, y: H * (SUBTITLE_Y + 0.085), w: W - marginX * 2, h: bandH, gap };
 }
 // Siempre llena la celda completa (cover), sin bandas negras: se prioriza que
@@ -141,6 +141,7 @@ export async function renderCollageVideo({ dir, input, info, plan, collagePlan, 
   const images = await Promise.all(collagePlan.images.map((item) => loadImage(item.file).catch(() => null)));
   const poolLen = images.length;
   const schedule = collagePlan.mode === 'dinamico' ? collagePlan.schedule : [0];
+  const windowSequence = buildWindowSequence(poolLen, collagePlan.count, schedule.length);
 
   const graph = [...videoGraph(info, q, plan.zoomEvents), `[2:a]anull[aout]`].join(';');
   const args = [
@@ -197,7 +198,7 @@ export async function renderCollageVideo({ dir, input, info, plan, collagePlan, 
         drew = true;
       }
     }
-    const win = windowAt(tSrc, schedule, poolLen, collagePlan.count);
+    const win = windowAt(tSrc, schedule, windowSequence);
     drawCollage(g, win.map((idx) => images[idx]), collagePlan.position, collagePlan.count, collagePlan.title);
     drew = true;
     const d = g.getImageData(0, 0, W, H).data;

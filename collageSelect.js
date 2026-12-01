@@ -58,13 +58,49 @@ export function buildDynamicSchedule(duration) {
   }
   return points;
 }
-/** Para un instante t, qué ventana del pool (de tamaño count) se muestra. */
-export function windowAt(t, schedule, poolLen, count) {
+/**
+ * Arma, para cada toma del calendario (fijo: 1 toma; dinámico: 1 por cada punto del
+ * calendario), qué imágenes del pool se muestran. Garantiza que una toma nunca
+ * repita ninguna imagen de la toma inmediatamente anterior (sí puede repetirla más
+ * adelante, una vez que ya pasaron otras imágenes de por medio).
+ */
+export function buildWindowSequence(poolLen, count, numWindows) {
+  if (poolLen <= count) {
+    const win = Array.from({ length: poolLen }, (_, i) => i);
+    return Array.from({ length: Math.max(1, numWindows) }, () => win);
+  }
+  const all = () => Array.from({ length: poolLen }, (_, i) => i);
+  // Empieza un ciclo nuevo (una pasada barajada por todo el pool, partida en
+  // bloques de `count`). Si viene de un ciclo anterior, fuerza que el primer
+  // bloque del ciclo nuevo no repita nada del último bloque mostrado.
+  const newCycle = (avoid) => {
+    if (avoid && avoid.size && poolLen - avoid.size >= count) {
+      const rest = shuffle(all().filter((i) => !avoid.has(i)));
+      const first = rest.slice(0, count);
+      const tail = shuffle([...rest.slice(count), ...all().filter((i) => avoid.has(i))]);
+      return [...first, ...tail];
+    }
+    return shuffle(all());
+  };
+  const windows = [];
+  let cycle = newCycle(null);
+  let pos = 0;
+  let prev = new Set();
+  for (let w = 0; w < Math.max(1, numWindows); w++) {
+    if (pos + count > cycle.length) { cycle = newCycle(prev); pos = 0; }
+    const win = cycle.slice(pos, pos + count);
+    pos += count;
+    windows.push(win);
+    prev = new Set(win);
+  }
+  return windows;
+}
+
+/** Para un instante t, qué ventana (ya armada por buildWindowSequence) se muestra. */
+export function windowAt(t, schedule, windowSequence) {
   let i = 0;
   while (i + 1 < schedule.length && schedule[i + 1] <= t) i++;
-  if (poolLen <= count) return Array.from({ length: poolLen }, (_, k) => k);
-  const start = i % poolLen;
-  return Array.from({ length: count }, (_, k) => (start + k) % poolLen);
+  return windowSequence[Math.min(i, windowSequence.length - 1)];
 }
 
 /** Asigna a cada frase un estilo de subtítulo (normal o karaoke), alternando solo en bloques de 2-4 frases. */

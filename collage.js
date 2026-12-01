@@ -186,6 +186,15 @@ export async function editCollageDraft(id, { title, position, mode, images } = {
   if (position && ['arriba', 'abajo'].includes(position)) draft.position = position;
   if (mode && ['fijo', 'dinamico'].includes(mode)) draft.mode = mode;
   if (Array.isArray(images) && images.length) { draft.images = images.slice(0, 24); draft.count = Math.min(draft.count, draft.images.length) || draft.count; }
+  if (draft.mode === 'dinamico' && draft.images.length <= draft.count) {
+    // El pool se había elegido para modo fijo (mismo tamaño que count, sin
+    // imágenes de sobra); al pasar a dinámico hay que ampliarlo para que
+    // haya por dónde rotar.
+    const library = await listCollageImages();
+    const { imageIds, warning } = chooseCollageImages({ library, words: draft.words, count: draft.count, mode: 'dinamico' });
+    draft.images = imageIds;
+    if (warning) draft.warning = warning;
+  }
   if (draft.mode === 'dinamico' && !draft.schedule) draft.schedule = buildDynamicSchedule(draft.phrases.length ? draft.phrases[draft.phrases.length - 1].end : 20);
   startRender(draft);
   return publicDraft(draft);

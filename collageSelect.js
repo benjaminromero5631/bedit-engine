@@ -32,10 +32,16 @@ export function chooseCollageMode() {
   return { count, mode, position };
 }
 
+// En modo dinámico el pool debía ser apenas count*2 (o count+3), tan chico que un
+// video largo terminaba mostrando el mismo puñado de imágenes una y otra vez (solo
+// en otro orden). Ahora usa buena parte de la biblioteca para que se note variedad
+// real a lo largo del video, no solo una barajada del mismo grupo.
+const DYNAMIC_POOL_MAX = 24;
+
 /** Elige el pool de imágenes para el video a partir de la biblioteca y el guion transcrito. */
 export function chooseCollageImages({ library, words, count, mode }) {
   if (!library.length) throw new Error('Primero carga algunas imágenes en la biblioteca de Collage');
-  const poolSize = Math.min(library.length, mode === 'dinamico' ? Math.max(count * 2, count + 3) : count);
+  const poolSize = Math.min(library.length, mode === 'dinamico' ? DYNAMIC_POOL_MAX : count);
   if (library.length < count) throw new Error(`Necesitas al menos ${count} imágenes en la biblioteca para este video`);
   const terms = scriptTerms(words);
   const scored = library.map((img) => ({ img, score: scoreImage(terms, img.tags) }));

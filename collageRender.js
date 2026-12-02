@@ -108,12 +108,17 @@ function drawCover(ctx, img, x, y, w, h) {
 // proporción (más altas que anchas) en vez de estirarse para llenar el ancho.
 const CELL_ASPECT = 0.74; // ancho/alto de cada celda (retrato, tipo 3:4)
 // imageScale: control manual ("Tamaño de imágenes" en la revisión, 1 = tamaño
-// por defecto). Agranda o achica las celdas todas juntas y centradas, sin
-// tocar código. Topes de seguridad para que nunca se salga de pantalla ni
-// tape el subtítulo.
-function drawCollage(ctx, images, position, count, title, imageScale) {
+// por defecto). imageOffsetY: control manual ("Posición vertical", -0.15..0.15,
+// 0 = posición por defecto) que sube o baja la banda completa. Agrandan/mueven
+// las celdas todas juntas y centradas, sin tocar código. Topes de seguridad
+// para que nunca se salga de pantalla ni tape el subtítulo.
+function drawCollage(ctx, images, position, count, title, imageScale, imageOffsetY) {
   const { cols, rows } = gridLayout(count);
   const band = bandRect(position, rows);
+  const offset = Number.isFinite(imageOffsetY) ? Math.min(0.15, Math.max(-0.15, imageOffsetY)) : 0;
+  band.y += H * offset;
+  const minY = position === 'arriba' ? H * 0.02 : H * (SUBTITLE_Y + 0.02);
+  if (band.y < minY) band.y = minY;
   let cellH = (band.h - band.gap * (rows - 1)) / rows;
   let cellW = cellH * CELL_ASPECT;
   const naturalW = cols * cellW + band.gap * (cols - 1);
@@ -209,7 +214,7 @@ export async function renderCollageVideo({ dir, input, info, plan, collagePlan, 
       }
     }
     const win = windowAt(tSrc, schedule, windowSequence);
-    drawCollage(g, win.map((idx) => images[idx]), collagePlan.position, collagePlan.count, collagePlan.title, collagePlan.imageScale);
+    drawCollage(g, win.map((idx) => images[idx]), collagePlan.position, collagePlan.count, collagePlan.title, collagePlan.imageScale, collagePlan.imageOffsetY);
     drew = true;
     const d = g.getImageData(0, 0, W, H).data;
     const buf = drew ? Buffer.from(d.buffer, d.byteOffset, d.byteLength) : blank;

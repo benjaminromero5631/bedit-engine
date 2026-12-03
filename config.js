@@ -64,8 +64,8 @@ export const PRESET = {
     enabled: true,
     startAfterSec: 2.5,            // no empieza pegado al inicio del video
     endBeforeSec: 1.5,              // deja libre el cierre del video
-    everySecMin: 7,                 // espacio mínimo entre una ráfaga y la siguiente
-    everySecMax: 11,
+    everySecMin: 4,                 // espacio mínimo entre una ráfaga y la siguiente
+    everySecMax: 5,
     burstMin: 3,                    // palabras por ráfaga: entre 3 y 6
     burstMax: 6,
     minWordDur: 0.22,                // piso de duración en pantalla por palabra (legibilidad)

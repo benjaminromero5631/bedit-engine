@@ -624,7 +624,8 @@ const server = http.createServer(async (req, res) => {
           // null fuerza a regenerar ráfagas nuevas al encender; apagado siempre queda vacío sin importar esto.
           wordCardEvents: enabled ? null : [],
         };
-        await updateJob(id, { approved: false, published: false });
+        // También en job.options para que el botón (que lee el estado desde el job) muestre lo correcto.
+        await updateJob(id, { approved: false, published: false, options: { ...job.options, wordCard: enabled } });
         await enqueue(id, 'rerender', next);
         return send(res, 202, { id, status: 'en cola' });
       }

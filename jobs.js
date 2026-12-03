@@ -105,6 +105,18 @@ export async function pickMusic() {
   await writeState({ ...st, musicIndex: next });
   return { path: path.join(MUSIC, names[next]), name: names[next] };
 }
+// ── tarjetas de palabra: reparto automático al subir (60% con la edición, 40% modo crudo) ──
+// Usa un acumulador persistido (como la rotación de música) para que, viendo varios videos
+// seguidos, salga bien repartido (6 de cada 10) en vez de depender de un sorteo al azar.
+export async function pickWordCardDefault(ratio = 0.6) {
+  const st = await readState();
+  let acc = (st.wcAcc ?? 0) + ratio;
+  let enabled = false;
+  if (acc >= 1) { acc -= 1; enabled = true; }
+  await writeState({ ...st, wcAcc: acc });
+  return enabled;
+}
+
 export async function musicByName(name) {
   if (!name) return null;
   const f = path.join(MUSIC, path.basename(name));

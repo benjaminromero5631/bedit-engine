@@ -56,6 +56,7 @@ a{color:var(--ac)}
 .w.edt{border-bottom:2px dashed var(--ac)}
 .mode{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}
 .mode button.on{border-color:var(--ac);color:var(--ac)}
+#wordCardToggle.on{border-color:var(--ac);color:var(--ac)}
 button.dng{color:var(--usr)}
 .tl{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:12px}
 .tl-scroll{overflow-x:auto;overflow-y:hidden;border-radius:8px}
@@ -276,6 +277,7 @@ function render(d) {
   if (d.lastRenderCancelled) h += '<p class="msg">Render cancelado. Se conservó la versión anterior del video.</p>';
   if (d.status === 'error') h += '<p class="msg">Hubo un error: ' + esc(d.error || '') + '</p>';
   var st = d.deleted ? 'eliminado' : (d.published ? 'publicado' : (d.approved ? 'aprobado' : 'pendiente'));
+  h += '<div class="bar" style="margin:4px 0 14px"><button id="wordCardToggle"' + (d.wordCardEnabled ? ' class="on"' : '') + '>' + (d.wordCardEnabled ? '🔤 Tarjetas de palabra: Sí' : '🔤 Tarjetas de palabra: No (modo crudo)') + '</button><span class="legend">De vez en cuando se ve una palabra grande a pantalla completa en vez del talking head. Actívalo o apágalo para este video.</span></div>';
   h += '<div class="detail"><div id="previewWrap"><video id="v" controls playsinline src="/jobs/' + cur + '/result?t=' + encodeURIComponent(TOKEN) + '&v=' + Date.now() + '"></video><video id="brollPreview" muted playsinline></video></div><div>';
   if (['aprobado', 'publicado'].includes(st) && d.status === 'listo') { h += '<a class="download" href="/jobs/' + cur + '/result?t=' + encodeURIComponent(TOKEN) + '" download>⬇️ Descargar video</a>'; }
   if (d.editable) {
@@ -331,6 +333,14 @@ function render(d) {
   if (unpublish) unpublish.onclick = function () { setState('aprobado'); };
   if (dl) dl.onclick = function () { if (confirm('¿Mandar este video a Eliminados?')) setState('eliminado'); };
   if (rs) rs.onclick = function () { setState('pendiente'); };
+  var wct = document.getElementById('wordCardToggle');
+  if (wct) wct.onclick = function () {
+    var turnOn = !d.wordCardEnabled;
+    wct.disabled = true; wct.textContent = turnOn ? 'Activando…' : 'Desactivando…';
+    api('/jobs/' + cur + '/word-card', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled: turnOn }) })
+      .then(function () { openJob(cur); })
+      .catch(function (e) { wct.disabled = false; alert('No se pudo cambiar: ' + e.message); openJob(cur); });
+  };
   var sc = document.getElementById('sendCollage');
   if (sc) sc.onclick = function () {
     if (!confirm('¿Enviar el video original (sin cortes) a Talking Head + Collage? Se crea un borrador nuevo allí; este video no se toca.')) return;

@@ -17,7 +17,8 @@ export async function processJob({ dir, input, options = {}, music, setStatus, s
   const audio = await extractAudio16k(input, info, wav);
   setStatus('transcribiendo', 0.05);
   const chunks = await transcribe(wav, dir, options.transcript);
-  const plan = makePlan({ audio16k: audio, chunks, duration: info.duration, sensitivity: options.sensitivity || 'normal', seed: options.seed || 1 });
+  const wordCard = options.wordCard !== false;
+  const plan = makePlan({ audio16k: audio, chunks, duration: info.duration, sensitivity: options.sensitivity || 'normal', seed: options.seed || 1, wordCard });
   const project = {
     version: 1, info, options, createdAt: new Date().toISOString(),
     words: plan.words, fillers: plan.fillers, phrases: plan.phrases, cuts: plan.cuts, zoomEvents: plan.zoomEvents, wordCardEvents: plan.wordCardEvents, seed: plan.seed, brollEvents: [],
@@ -32,7 +33,8 @@ export async function processJob({ dir, input, options = {}, music, setStatus, s
 export async function rerenderJob({ dir, input, project, music, setStatus, signal }) {
   const info = project.info || (await probe(input));
   setStatus('renderizando', 0.02);
-  const plan = replan({ phrases: project.phrases, words: project.words, fillers: project.fillers, cuts: project.cuts, duration: info.duration, seed: project.seed || 1, zoomEvents: project.zoomEvents || null, wordCardEvents: project.wordCardEvents || null });
+  const wordCard = project.options?.wordCard !== false;
+  const plan = replan({ phrases: project.phrases, words: project.words, fillers: project.fillers, cuts: project.cuts, duration: info.duration, seed: project.seed || 1, zoomEvents: project.zoomEvents || null, wordCardEvents: project.wordCardEvents || null, wordCard });
   const merged = { ...project, phrases: plan.phrases, zoomEvents: plan.zoomEvents, wordCardEvents: plan.wordCardEvents };
   const brollEvents = [];
   for (const event of project.brollEvents || []) {
@@ -56,6 +58,7 @@ export async function editJob({ dir, project, removed, restored = new Set(), edi
   const plan = editPlan({
     audio16k: audio, words: project.words, fillers: project.fillers || [], duration: project.info.duration,
     sensitivity, seed: project.seed || 1, removed: new Set(removed), restored: new Set(restored), edits, times, manualCuts,
+    wordCard: project.options?.wordCard !== false,
   });
   return { ...project, options: { ...project.options, sensitivity }, words: plan.words, phrases: plan.phrases, cuts: plan.cuts, zoomEvents: plan.zoomEvents, wordCardEvents: plan.wordCardEvents, manualCuts: plan.manualCuts, brollEvents };
 }

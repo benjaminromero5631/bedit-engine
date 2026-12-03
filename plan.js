@@ -243,7 +243,7 @@ function subtractRanges(ranges, holes) {
   return out.filter((r) => r.e - r.s >= 1 / 60);
 }
 
-export function planFromWords({ audio16k, sr = 16000, words, fillers, duration, sensitivity = 'normal', seed = 1, manualCuts = [] }) {
+export function planFromWords({ audio16k, sr = 16000, words, fillers, duration, sensitivity = 'normal', seed = 1, manualCuts = [], wordCard = true }) {
   const cfg = CUT_PRESETS[sensitivity] || CUT_PRESETS.normal;
   const requested = words.filter((w) => !w.x);
   const cutOverlap = (w, c) => Math.min(w.end, c.e) - Math.max(w.start, c.s) >= 1 / 60;
@@ -260,19 +260,19 @@ export function planFromWords({ audio16k, sr = 16000, words, fillers, duration, 
   const active = candidates.filter((w) => w.k || !cutWords(w));
   const chunks = active.map((w) => ({ text: w.raw, timestamp: [w.start, w.end] }));
   const { phrases } = buildPhrases(chunks);
-  return replan({ phrases, words, fillers, cuts, duration, seed });
+  return replan({ phrases, words, fillers, cuts, duration, seed, wordCard });
 }
 
 /** Plan completo desde audio mono 16k + chunks de Whisper. */
-export function makePlan({ audio16k, sr = 16000, chunks, duration, sensitivity = 'normal', seed = 1 }) {
+export function makePlan({ audio16k, sr = 16000, chunks, duration, sensitivity = 'normal', seed = 1, wordCard = true }) {
   const { words, fillers } = buildPhrases(chunks);
   detectRepeats(words).forEach((i) => { words[i].x = 'rep'; });
   markSuspects(words);
-  return planFromWords({ audio16k, sr, words, fillers, duration, sensitivity, seed });
+  return planFromWords({ audio16k, sr, words, fillers, duration, sensitivity, seed, wordCard });
 }
 
 /** Re-plan tras revisar: removed = índices que Benjamin quiere fuera; edits = {índice: texto}; times = {índice: {start,end}} (mover palabra/subtítulo); manualCuts = [{s,e}] cortes libres que dibujó en la línea de tiempo. */
-export function editPlan({ audio16k, sr = 16000, words, fillers, duration, sensitivity = 'normal', seed = 1, removed, restored = new Set(), edits = {}, times = {}, manualCuts = [] }) {
+export function editPlan({ audio16k, sr = 16000, words, fillers, duration, sensitivity = 'normal', seed = 1, removed, restored = new Set(), edits = {}, times = {}, manualCuts = [], wordCard = true }) {
   const ws = words.map((w, i) => {
     const c = { ...w };
     if (removed.has(i)) c.x = c.x || 'user'; else delete c.x;
@@ -290,16 +290,17 @@ export function editPlan({ audio16k, sr = 16000, words, fillers, duration, sensi
   });
   const keepIntervals = ws.filter((w) => w.k && !w.x).map((w) => ({ s: Math.max(0, w.start - 1 / 30), e: Math.min(duration, w.end + 1 / 30) }));
   const keptManualCuts = subtractRanges(manualCuts, keepIntervals);
-  const plan = planFromWords({ audio16k, sr, words: ws, fillers, duration, sensitivity, seed, manualCuts: keptManualCuts });
+  const plan = planFromWords({ audio16k, sr, words: ws, fillers, duration, sensitivity, seed, manualCuts: keptManualCuts, wordCard });
   return { ...plan, manualCuts: keptManualCuts };
 }
 
-/** Recalcula keep/zooms/apoyos a partir de frases y cortes (también para re-render tras revisión). */
-export function replan({ phrases, words = [], fillers = [], cuts, duration, seed = 1, zoomEvents: fixedZooms = null, wordCardEvents: fixedWordCards = null }) {
+/** Recalcula keep/zooms/apoyos a partir de frases y cortes (también para re-render tras revisión).
+ * `wordCard` = false apaga por completo las tarjetas de palabra para ESTE video (Benjamin lo elige por video). */
+export function replan({ phrases, words = [], fillers = [], cuts, duration, seed = 1, zoomEvents: fixedZooms = null, wordCardEvents: fixedWordCards = null, wordCard = true }) {
   const { keep, outDuration } = keepFromCuts(cuts, duration);
   const clean = phrases.filter((p) => !p.auto);
   const zoomEvents = fixedZooms || generateZooms({ phrases: clean, keep, outDuration, seed });
   const all = withAutoSupport(clean, zoomEvents, keep);
-  const wordCardEvents = fixedWordCards || generateWordCards({ words, keep, outDuration, seed });
+  const wordCardEvents = wordCard ? (fixedWordCards || generateWordCards({ words, keep, outDuration, seed })) : [];
   return { phrases: all, words, fillers, cuts, keep, outDuration, zoomEvents, wordCardEvents, duration, seed };
 }

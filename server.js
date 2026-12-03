@@ -13,7 +13,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import Busboy from 'busboy';
-import { initDirs, createJob, updateJob, enqueue, cancelJob, readJob, recover, cleanup, listMusic, musicByName, getDefaultMusic, setDefaultMusic, pickMusic, push, notifyPhone, countPendingApprovals, JOBS, MUSIC, BROLL } from './jobs.js';
+import { initDirs, createJob, updateJob, enqueue, cancelJob, readJob, recover, cleanup, listMusic, musicByName, getDefaultMusic, setDefaultMusic, pickMusic, pickWordCardDefault, push, notifyPhone, countPendingApprovals, JOBS, MUSIC, BROLL } from './jobs.js';
 import { addBroll, brollFile, deleteBroll, listBroll, suggestBroll } from './broll.js';
 import { initPhraseBroll, listPhraseClips, phraseClipFile, addPhraseClip, phraseFileDigest, updatePhraseClipTags, updatePhraseClipTagsBatch, deletePhraseClip, createPhraseDraft, listPhraseDrafts, getPhraseDraft, phraseDraftBaseFile, editPhraseDraft, editQueuedPhrase, applyPhraseDraftMusic, applyPhraseDraftTypography, regeneratePhraseDraft, setPhraseDraftState, removePhraseDraft, phraseDraftFile } from './phraseBroll.js';
 import { initCollageImages, listCollageImages, collageImageFile, addCollageImage, updateCollageImageTags, updateCollageImageTagsBatch, deleteCollageImage } from './collageImages.js';
@@ -454,6 +454,9 @@ const server = http.createServer(async (req, res) => {
         let meta = null;
         if (fields.meta) { try { meta = JSON.parse(fields.meta); } catch { meta = fields.meta; } }
         const format = fields.format || 'talking-head';
+        // Si no se especificó, reparte automáticamente ~60% de los videos con tarjetas de palabra
+        // y el resto en modo crudo (solo subtítulos/zooms de siempre), repartido parejo entre tandas.
+        if (format === 'talking-head' && options.wordCard === undefined) options.wordCard = await pickWordCardDefault();
         await updateJob(job.id, { options, meta, callbackUrl: fields.callbackUrl || null, name: safeName(fields.name || filename), format });
         await enqueue(job.id);
         return send(res, 202, { id: job.id, status: 'en cola' });
@@ -479,7 +482,7 @@ const server = http.createServer(async (req, res) => {
       }
       return send(res, 200, { ok: true, removed, skipped });
     }
-    m = p.match(/^\/jobs\/([a-f0-9]{16})(?:\/(result|project|rerender|input|envelope|review|edit|approve|state|music|cancel|send-to-collage))?$/);
+    m = p.match(/^\/jobs\/([a-f0-9]{16})(?:\/(result|project|rerender|input|envelope|review|edit|approve|state|music|word-card|cancel|send-to-collage))?$/);
     if (m) {
       const [, id, sub] = m;
       const job = await readJob(id);
@@ -519,7 +522,8 @@ const server = http.createServer(async (req, res) => {
         let project = null;
         try { project = JSON.parse(await fsp.readFile(path.join(dir, 'project.json'), 'utf8')); } catch {}
         const out = { id, name: pub.name, status: pub.status, progress: pub.progress, error: pub.error, kind: pub.kind, lastRenderCancelled: !!pub.lastRenderCancelled, approved: !!pub.approved, published: !!pub.published, deleted: !!pub.deleted, editable: false, words: [], duration: 0, manualCuts: [],
-          musicOff: pub.options?.music === false, musicName: pub.options?.musicName ?? (pub.stats?.musicName ?? null), brollEvents: [], brollClips: [], brollSuggestions: [] };
+          musicOff: pub.options?.music === false, musicName: pub.options?.musicName ?? (pub.stats?.musicName ?? null), brollEvents: [], brollClips: [], brollSuggestions: [],
+          wordCardEnabled: pub.options?.wordCard !== false };
         if (project) {
           out.duration = project.info.duration;
           out.manualCuts = project.manualCuts || [];
@@ -603,6 +607,23 @@ const server = http.createServer(async (req, res) => {
           next.brollEvents.sort((a, b) => a.at - b.at);
           for (let i = 1; i < next.brollEvents.length; i++) if (next.brollEvents[i].at < next.brollEvents[i - 1].at + next.brollEvents[i - 1].duration) return send(res, 400, { error: 'Los B-roll se superponen después de los cortes; ajusta los momentos y vuelve a aplicar' });
         }
+        await updateJob(id, { approved: false, published: false });
+        await enqueue(id, 'rerender', next);
+        return send(res, 202, { id, status: 'en cola' });
+      }
+      if (sub === 'word-card' && req.method === 'POST') {
+        if (['en cola', 'analizando', 'transcribiendo', 'renderizando'].includes(job.status)) return send(res, 409, { error: 'Todavía se está procesando' });
+        let body;
+        try { body = JSON.parse((await readBody(req)).toString('utf8')); } catch { return send(res, 400, { error: 'Cuerpo no es JSON' }); }
+        const enabled = !!body.enabled;
+        let project;
+        try { project = JSON.parse(await fsp.readFile(path.join(dir, 'project.json'), 'utf8')); } catch { return send(res, 409, { error: 'Este video todavía no tiene un proyecto para re-renderizar' }); }
+        const next = {
+          ...project,
+          options: { ...project.options, wordCard: enabled },
+          // null fuerza a regenerar ráfagas nuevas al encender; apagado siempre queda vacío sin importar esto.
+          wordCardEvents: enabled ? null : [],
+        };
         await updateJob(id, { approved: false, published: false });
         await enqueue(id, 'rerender', next);
         return send(res, 202, { id, status: 'en cola' });

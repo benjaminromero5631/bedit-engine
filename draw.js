@@ -181,9 +181,15 @@ export function drawWordCard(c, W, H, text, S = PRESET.wordCard) {
   const maxW = W * S.maxWidthPct;
   let fontPx = H * S.sizePct;
   let lines = layoutLines(c, label, fontPx, maxW, F);
-  while (lines.length > S.maxLines && fontPx > H * S.sizePct * 0.55) {
-    fontPx *= 0.92;
+  let widest = Math.max(0, ...lines.map((ln) => measure(c, ln)));
+  let guard = 0;
+  // Sigue achicando mientras no quepa (sea por muchas líneas o por una palabra sola muy ancha),
+  // sin piso fijo de tamaño: una palabra larga SIEMPRE debe caber dentro de maxWidthPct.
+  while ((lines.length > S.maxLines || widest > maxW) && fontPx > H * 0.02 && guard < 60) {
+    fontPx *= 0.94;
     lines = layoutLines(c, label, fontPx, maxW, F);
+    widest = Math.max(0, ...lines.map((ln) => measure(c, ln)));
+    guard++;
   }
   const lh = fontPx * S.lineHeight;
   const blockH = lines.length * lh;

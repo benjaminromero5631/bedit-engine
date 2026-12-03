@@ -13,6 +13,7 @@ import { outToSrc } from './core/cuts.js';
 import { registerFonts } from './fonts.js';
 import { run, lowPriority, alignFilter, measureLoudnorm, integratedLufs } from './media.js';
 import { quantizeKeep } from './render.js';
+export { musicAudioFilter } from './render.js';
 import { windowAt, buildWindowSequence } from './collageSelect.js';
 
 const FPS = PRESET.output.fps;
@@ -225,7 +226,9 @@ export async function renderCollageVideo({ dir, input, info, plan, collagePlan, 
     await done;
     if (signal?.aborted) throw Object.assign(new Error('Render cancelado'), { name: 'AbortError' });
     const ln = await integratedLufs(out);
-    await fs.rm(voice, { force: true });
+    // Se guarda la voz limpia (sin música) para poder cambiar la canción después
+    // sin re-renderizar todo el video (ver applyCollageDraftMusic en collage.js).
+    await fs.rename(voice, path.join(dir, 'voice.wav'));
     await fs.rename(out, path.join(dir, 'final.mp4'));
     return { file: path.join(dir, 'final.mp4'), frames: q.frames, duration: outDur, lufs: ln.lufs, peak: ln.peak };
   } catch (error) {

@@ -5,13 +5,14 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { probe, extractAudio16k } from './media.js';
+import { probe, extractAudio16k, run } from './media.js';
 import { transcribe } from './transcribe.js';
 import { makePlan, replan } from './core/plan.js';
-import { renderCollageVideo } from './collageRender.js';
+import { renderCollageVideo, musicAudioFilter } from './collageRender.js';
 import { listCollageImages, collageImageFile } from './collageImages.js';
 import { chooseCollageMode, chooseCollageImages, buildDynamicSchedule, chooseSubtitleStyles } from './collageSelect.js';
 import { detectFacePosition } from './collageFace.js';
+import { musicByName } from './jobs.js';
 
 const ROOT = path.join(process.env.DATA_DIR || '/data', 'collage');
 const DRAFTS = path.join(ROOT, 'drafts');
@@ -38,7 +39,7 @@ const clampImageOffsetY = (x) => Math.min(0.15, Math.max(-0.15, Number(x) || DEF
 function publicDraft(d) {
   return { id: d.id, status: d.status, progress: d.progress, error: d.error, title: d.title, count: d.count, mode: d.mode, position: d.position,
     imageScale: d.imageScale ?? DEFAULT_IMAGE_SCALE, imageOffsetY: d.imageOffsetY ?? DEFAULT_IMAGE_OFFSET_Y,
-    duration: d.duration, warning: d.warning, approved: !!d.approved, published: !!d.published, createdAt: d.createdAt, renderVersion: d.renderVersion || 0 };
+    duration: d.duration, warning: d.warning, approved: !!d.approved, published: !!d.published, createdAt: d.createdAt, renderVersion: d.renderVersion || 0, musicName: d.musicName || null };
 }
 
 export async function initCollage() {
@@ -155,7 +156,20 @@ async function pumpCollageRenders() {
       draft.status = 'renderizando'; draft.progress = 0.03; await saveDraft(draft);
       const stats = await renderDraftFile(draft);
       const latest = await readDraftRaw(draft.id);
-      if (latest) { latest.status = 'listo'; latest.progress = 1; latest.error = null; latest.duration = stats.duration; latest.renderVersion = (latest.renderVersion || 0) + 1; await saveDraft(latest); }
+      if (latest) {
+        latest.status = 'listo'; latest.progress = 1; latest.error = null; latest.duration = stats.duration; latest.renderVersion = (latest.renderVersion || 0) + 1;
+        // El render siempre deja la voz limpia (sin música); si el borrador ya tenía una
+        // canción elegida, se reaplica aquí para que "Mezclar de nuevo"/"Aplicar cambios"/
+        // "Cortes más fuertes" no la hagan desaparecer.
+        if (latest.musicName) {
+          try {
+            const track = await musicByName(latest.musicName);
+            if (track) await mixCollageMusic(draftDir(latest.id), latest.duration, track);
+            else latest.musicName = null;
+          } catch { latest.musicName = null; }
+        }
+        await saveDraft(latest);
+      }
     } catch (error) {
       const latest = await readDraftRaw(draft.id);
       if (latest) { latest.status = 'error'; latest.progress = 0; latest.error = String(error.message || error).slice(0, 1200); await saveDraft(latest); }
@@ -202,6 +216,49 @@ export async function recutCollageDraft(id) {
   if (draft.mode === 'dinamico') draft.schedule = buildDynamicSchedule(draft.phrases.length ? draft.phrases[draft.phrases.length - 1].end : 20);
   startRender(draft);
   return publicDraft(draft);
+}
+
+// Mezcla la voz limpia (voice.wav, guardada en cada render) con una canción (o ninguna)
+// y reemplaza el audio de final.mp4 sin recodificar el video. Rápido (segundos).
+async function mixCollageMusic(dir, duration, track) {
+  const voice = path.join(dir, 'voice.wav');
+  const finalFile = path.join(dir, 'final.mp4');
+  const tempFile = path.join(dir, `final_music_${crypto.randomBytes(4).toString('hex')}.mp4`);
+  try {
+    // inputs: [0]=final.mp4 (solo su video), [1]=voice.wav, [2]=música (si hay)
+    const { filter: audioFilter, musicArgs } = await musicAudioFilter(track, duration, '1:a', 2);
+    await run('ffmpeg', ['-y', '-v', 'error', '-nostats', '-i', finalFile, '-i', voice, ...musicArgs, '-filter_complex', audioFilter, '-map', '0:v', '-map', '[aout]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-t', duration.toFixed(3), '-movflags', '+faststart', tempFile]);
+    const info = await probe(tempFile);
+    if (Math.abs(info.duration - duration) > 0.12) throw new Error('El MP4 salió con una duración distinta');
+    await fs.rename(tempFile, finalFile);
+  } finally {
+    await fs.rm(tempFile, { force: true });
+  }
+}
+
+// Cambia (o quita) solo la música de un borrador ya renderizado, sin volver a procesar
+// el video entero (es la acción que dispara el botón "Guardar música" en la revisión).
+export async function applyCollageDraftMusic(id, musicName) {
+  if (active.has(id)) throw new Error('Espera a que termine la operación actual antes de cambiar la música');
+  const draft = await readDraftRaw(id);
+  if (!draft) throw new Error('No existe ese borrador');
+  if (draft.status !== 'listo') throw new Error('El video debe estar listo para cambiar la música');
+  const trackName = String(musicName || '');
+  const track = trackName ? await musicByName(trackName) : null;
+  if (trackName && !track) throw new Error('Esa canción no está disponible');
+  if ((track?.name || '') === (draft.musicName || '')) return draft;
+  const dir = draftDir(id);
+  try { await fs.access(path.join(dir, 'voice.wav')); } catch { throw new Error('Este video no tiene un render previo del que partir; usa "Mezclar de nuevo" primero'); }
+  active.set(id, true);
+  try {
+    const duration = Number(draft.duration) || (await probe(path.join(dir, 'final.mp4'))).duration;
+    await mixCollageMusic(dir, duration, track);
+    draft.musicName = track?.name || null;
+    await saveDraft(draft);
+    return draft;
+  } finally {
+    active.delete(id);
+  }
 }
 
 export async function editCollageDraft(id, { title, position, mode, images, imageScale, imageOffsetY } = {}) {

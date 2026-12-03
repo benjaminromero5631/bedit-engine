@@ -105,7 +105,7 @@ async function buildVoice(dir, input, info, q, voice = path.join(dir, 'voice.wav
 }
 
 /** Arma el filtro de audio final: voz + música (opcional) de forma mezclada, o solo voz si no hay música. */
-async function musicAudioFilter(music, outDur, voiceLabel, musicIdx) {
+export async function musicAudioFilter(music, outDur, voiceLabel, musicIdx) {
   if (!music) return { filter: `[${voiceLabel}]aresample=48000,aformat=channel_layouts=stereo,anull[aout]`, musicArgs: [] };
   const mm = await measureLoudnorm(music.path);
   const gain = Math.max(-30, Math.min(30, -14 - MUSIC_BELOW_DB - Number(mm.input_i)));

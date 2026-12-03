@@ -17,7 +17,7 @@ import { initDirs, createJob, updateJob, enqueue, cancelJob, readJob, recover, c
 import { addBroll, brollFile, deleteBroll, listBroll, suggestBroll } from './broll.js';
 import { initPhraseBroll, listPhraseClips, phraseClipFile, addPhraseClip, phraseFileDigest, updatePhraseClipTags, updatePhraseClipTagsBatch, deletePhraseClip, createPhraseDraft, listPhraseDrafts, getPhraseDraft, phraseDraftBaseFile, editPhraseDraft, editQueuedPhrase, applyPhraseDraftMusic, applyPhraseDraftTypography, regeneratePhraseDraft, setPhraseDraftState, removePhraseDraft, phraseDraftFile } from './phraseBroll.js';
 import { initCollageImages, listCollageImages, collageImageFile, addCollageImage, updateCollageImageTags, updateCollageImageTagsBatch, deleteCollageImage } from './collageImages.js';
-import { initCollage, listCollageDrafts, getCollageDraft, collageDraftFile, createCollageDraft, editCollageDraft, regenerateCollageDraft, setCollageDraftState, removeCollageDraft } from './collage.js';
+import { initCollage, listCollageDrafts, getCollageDraft, collageDraftFile, createCollageDraft, editCollageDraft, regenerateCollageDraft, recutCollageDraft, setCollageDraftState, removeCollageDraft } from './collage.js';
 
 const TOKEN = process.env.BEDIT_TOKEN;
 if (!TOKEN || TOKEN.length < 16) { console.error('Falta BEDIT_TOKEN (mínimo 16 caracteres)'); process.exit(1); }
@@ -274,7 +274,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 400, { error: e.message });
       }
     }
-    let collageDraftMatch = p.match(/^\/collage\/drafts\/([a-f0-9]{16})(?:\/(result|regenerate|state))?$/);
+    let collageDraftMatch = p.match(/^\/collage\/drafts\/([a-f0-9]{16})(?:\/(result|regenerate|recut|state))?$/);
     if (collageDraftMatch) {
       const [, draftId, sub] = collageDraftMatch;
       if (!sub && req.method === 'GET') {
@@ -293,6 +293,10 @@ const server = http.createServer(async (req, res) => {
       }
       if (sub === 'regenerate' && req.method === 'POST') {
         try { const next = await regenerateCollageDraft(draftId); return send(res, 202, { id: next.id, status: next.status }); }
+        catch (e) { return send(res, 400, { error: e.message }); }
+      }
+      if (sub === 'recut' && req.method === 'POST') {
+        try { const next = await recutCollageDraft(draftId); return send(res, 202, { id: next.id, status: next.status }); }
         catch (e) { return send(res, 400, { error: e.message }); }
       }
       if (sub === 'state' && req.method === 'POST') {

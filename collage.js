@@ -186,6 +186,24 @@ export async function regenerateCollageDraft(id) {
   return publicDraft(draft);
 }
 
+// Recalcula transcripción + cortes desde cero con el perfil de corte actual (ahora 'fuerte').
+// Pensado para borradores viejos creados antes del cambio a cortes más fuertes.
+export async function recutCollageDraft(id) {
+  const draft = await readDraftRaw(id);
+  if (!draft) throw new Error('No existe ese borrador');
+  if (['renderizando', 'en_cola'].includes(draft.status)) throw new Error('Este video se está procesando; espera a que termine.');
+  const dir = draftDir(draft.id);
+  const ext = (await fs.readdir(dir)).find((f) => f.startsWith('input.'))?.split('.').pop() || 'mp4';
+  const input = path.join(dir, `input.${ext}`);
+  const info = await probe(input);
+  const plan = await buildPlanFor(dir, input, info);
+  draft.words = plan.words; draft.phrases = plan.phrases; draft.cuts = plan.cuts; draft.zoomEvents = plan.zoomEvents; draft.seed = plan.seed;
+  draft.subtitleStyles = chooseSubtitleStyles(draft.phrases.length);
+  if (draft.mode === 'dinamico') draft.schedule = buildDynamicSchedule(draft.phrases.length ? draft.phrases[draft.phrases.length - 1].end : 20);
+  startRender(draft);
+  return publicDraft(draft);
+}
+
 export async function editCollageDraft(id, { title, position, mode, images, imageScale, imageOffsetY } = {}) {
   const draft = await readDraftRaw(id);
   if (!draft) throw new Error('No existe ese borrador');

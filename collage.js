@@ -75,7 +75,9 @@ async function buildPlanFor(dir, input, info) {
   const wav = path.join(dir, 'audio16k.wav');
   const audio = await extractAudio16k(input, info, wav);
   const chunks = await transcribe(wav, dir, null);
-  const plan = makePlan({ audio16k: audio, chunks, duration: info.duration, sensitivity: 'normal', seed: 1 });
+  // 'fuerte' = mismos cortes agresivos que Talking Head usa cuando se aplica
+  // "Aplicar cortes más fuertes": deja menos espacios vacíos/pausas entre frases.
+  const plan = makePlan({ audio16k: audio, chunks, duration: info.duration, sensitivity: 'fuerte', seed: 1 });
   return plan;
 }
 

@@ -102,6 +102,49 @@ export function generateZooms({ phrases, keep, outDuration, seed = 1 }) {
   return ev;
 }
 
+/** Genera ráfagas de "tarjetas de palabra" a pantalla completa (3–6 palabras consecutivas,
+ * con el tiempo real en que se dijeron) para el formato Talking head. 100% automático y
+ * determinístico por seed: no depende de que se marque nada a mano. */
+export function generateWordCards({ words = [], keep, outDuration, seed = 1 }) {
+  const C = PRESET.wordCard;
+  if (!C || !C.enabled || !outDuration || !keep || !keep.length) return [];
+  const rng = mulberry32((seed || 1) + 9173);
+  const live = [];
+  for (const w of words) {
+    if (w.x) continue;
+    const s = srcToOut(keep, w.start);
+    const e = srcToOut(keep, w.end);
+    const text = stripPunct(w.text || w.raw || '');
+    if (!(e > s) || !text) continue;
+    live.push({ s, e, text });
+  }
+  if (live.length < 2) return [];
+  const events = [];
+  let cursor = C.startAfterSec + rng() * C.everySecMin;
+  let wi = 0;
+  while (cursor < outDuration - C.endBeforeSec) {
+    while (wi < live.length && live[wi].s < cursor) wi++;
+    if (wi >= live.length) break;
+    const burstLen = Math.min(live.length - wi, C.burstMin + Math.floor(rng() * (C.burstMax - C.burstMin + 1)));
+    if (burstLen < 2) break;
+    let tEnd = cursor;
+    const burst = [];
+    for (let k = 0; k < burstLen; k++) {
+      const w = live[wi + k];
+      const s = Math.max(w.s, tEnd);
+      const dur = Math.max(C.minWordDur, w.e - w.s);
+      const e = s + dur;
+      if (e > outDuration - C.endBeforeSec) break;
+      burst.push({ t0: s, t1: e, text: w.text });
+      tEnd = e;
+    }
+    if (burst.length >= 2) events.push(...burst);
+    wi += burstLen;
+    cursor = tEnd + C.everySecMin + rng() * (C.everySecMax - C.everySecMin);
+  }
+  return events;
+}
+
 /** Devuelve phrases con los apoyos automáticos (auto:true) ya sincronizados con los zooms. */
 export function withAutoSupport(phrases, zoomEvents, keep) {
   const S = PRESET.autoSupport;
@@ -252,10 +295,11 @@ export function editPlan({ audio16k, sr = 16000, words, fillers, duration, sensi
 }
 
 /** Recalcula keep/zooms/apoyos a partir de frases y cortes (también para re-render tras revisión). */
-export function replan({ phrases, words = [], fillers = [], cuts, duration, seed = 1, zoomEvents: fixedZooms = null }) {
+export function replan({ phrases, words = [], fillers = [], cuts, duration, seed = 1, zoomEvents: fixedZooms = null, wordCardEvents: fixedWordCards = null }) {
   const { keep, outDuration } = keepFromCuts(cuts, duration);
   const clean = phrases.filter((p) => !p.auto);
   const zoomEvents = fixedZooms || generateZooms({ phrases: clean, keep, outDuration, seed });
   const all = withAutoSupport(clean, zoomEvents, keep);
-  return { phrases: all, words, fillers, cuts, keep, outDuration, zoomEvents, duration, seed };
+  const wordCardEvents = fixedWordCards || generateWordCards({ words, keep, outDuration, seed });
+  return { phrases: all, words, fillers, cuts, keep, outDuration, zoomEvents, wordCardEvents, duration, seed };
 }

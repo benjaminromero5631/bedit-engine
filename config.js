@@ -57,6 +57,29 @@ export const PRESET = {
     shadow: { color: 'rgba(0,0,0,0.35)', blur: 0.18, offsetY: 0.04 },
   },
 
+  // Tarjetas de palabra a pantalla completa (SOLO formato Talking head, nunca en collage ni b-roll).
+  // De vez en cuando, en vez del talking head, se ve un fondo sólido con una palabra grande —
+  // una ráfaga de 3 a 6 palabras consecutivas, sincronizadas con el audio real. 100% automático.
+  wordCard: {
+    enabled: true,
+    startAfterSec: 2.5,            // no empieza pegado al inicio del video
+    endBeforeSec: 1.5,              // deja libre el cierre del video
+    everySecMin: 7,                 // espacio mínimo entre una ráfaga y la siguiente
+    everySecMax: 11,
+    burstMin: 3,                    // palabras por ráfaga: entre 3 y 6
+    burstMax: 6,
+    minWordDur: 0.22,                // piso de duración en pantalla por palabra (legibilidad)
+    bg: '#ffffff',
+    fill: '#111111',
+    fontFamily: 'Inter',
+    fontWeight: 900,
+    sizePct: 0.095,
+    tracking: -0.03,
+    maxWidthPct: 0.86,
+    maxLines: 2,
+    lineHeight: 1.05,
+  },
+
   // Zooms automáticos (hacia el centro). Alterna zoom-in y zoom-out.
   zoom: {
     enabled: true,

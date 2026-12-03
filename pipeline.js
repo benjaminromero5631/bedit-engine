@@ -20,7 +20,7 @@ export async function processJob({ dir, input, options = {}, music, setStatus, s
   const plan = makePlan({ audio16k: audio, chunks, duration: info.duration, sensitivity: options.sensitivity || 'normal', seed: options.seed || 1 });
   const project = {
     version: 1, info, options, createdAt: new Date().toISOString(),
-    words: plan.words, fillers: plan.fillers, phrases: plan.phrases, cuts: plan.cuts, zoomEvents: plan.zoomEvents, seed: plan.seed, brollEvents: [],
+    words: plan.words, fillers: plan.fillers, phrases: plan.phrases, cuts: plan.cuts, zoomEvents: plan.zoomEvents, wordCardEvents: plan.wordCardEvents, seed: plan.seed, brollEvents: [],
   };
   await fs.writeFile(path.join(dir, 'project.json'), JSON.stringify(project, (k, v) => (typeof v === 'number' ? round(v) : v), 1));
   setStatus('renderizando', 0.1);
@@ -32,8 +32,8 @@ export async function processJob({ dir, input, options = {}, music, setStatus, s
 export async function rerenderJob({ dir, input, project, music, setStatus, signal }) {
   const info = project.info || (await probe(input));
   setStatus('renderizando', 0.02);
-  const plan = replan({ phrases: project.phrases, words: project.words, fillers: project.fillers, cuts: project.cuts, duration: info.duration, seed: project.seed || 1, zoomEvents: project.zoomEvents || null });
-  const merged = { ...project, phrases: plan.phrases, zoomEvents: plan.zoomEvents };
+  const plan = replan({ phrases: project.phrases, words: project.words, fillers: project.fillers, cuts: project.cuts, duration: info.duration, seed: project.seed || 1, zoomEvents: project.zoomEvents || null, wordCardEvents: project.wordCardEvents || null });
+  const merged = { ...project, phrases: plan.phrases, zoomEvents: plan.zoomEvents, wordCardEvents: plan.wordCardEvents };
   const brollEvents = [];
   for (const event of project.brollEvents || []) {
     const file = await brollFile(event.clipId);
@@ -57,7 +57,7 @@ export async function editJob({ dir, project, removed, restored = new Set(), edi
     audio16k: audio, words: project.words, fillers: project.fillers || [], duration: project.info.duration,
     sensitivity, seed: project.seed || 1, removed: new Set(removed), restored: new Set(restored), edits, times, manualCuts,
   });
-  return { ...project, options: { ...project.options, sensitivity }, words: plan.words, phrases: plan.phrases, cuts: plan.cuts, zoomEvents: plan.zoomEvents, manualCuts: plan.manualCuts, brollEvents };
+  return { ...project, options: { ...project.options, sensitivity }, words: plan.words, phrases: plan.phrases, cuts: plan.cuts, zoomEvents: plan.zoomEvents, wordCardEvents: plan.wordCardEvents, manualCuts: plan.manualCuts, brollEvents };
 }
 
 /** Recalcula cortes de un proyecto existente sin perder palabras quitadas/recuperadas ni ajustes manuales. */

@@ -171,6 +171,33 @@ export function drawHighlight(c, W, H, parts, tIn, pos) {
 
 
 
+/** Tarjeta de palabra a pantalla completa: fondo sólido + palabra grande centrada, tapa el video entero. */
+export function drawWordCard(c, W, H, text, S = PRESET.wordCard) {
+  c.save();
+  c.fillStyle = S.bg;
+  c.fillRect(0, 0, W, H);
+  const label = (text || '').toLowerCase();
+  const F = { fontFamily: S.fontFamily, fontWeight: S.fontWeight, tracking: S.tracking, maxLines: S.maxLines, lineHeight: S.lineHeight };
+  const maxW = W * S.maxWidthPct;
+  let fontPx = H * S.sizePct;
+  let lines = layoutLines(c, label, fontPx, maxW, F);
+  while (lines.length > S.maxLines && fontPx > H * S.sizePct * 0.55) {
+    fontPx *= 0.92;
+    lines = layoutLines(c, label, fontPx, maxW, F);
+  }
+  const lh = fontPx * S.lineHeight;
+  const blockH = lines.length * lh;
+  const cx = W / 2, cy = H / 2;
+  const top = cy - blockH / 2;
+  c.font = fontStr(F, fontPx);
+  setTracking(c, F.tracking, fontPx);
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillStyle = S.fill;
+  lines.forEach((ln, i) => c.fillText(ln, cx, top + lh * i + lh / 2));
+  c.restore();
+}
+
 /** Dibuja SOLO subtítulos (sin video) para el instante `t` (segundos del video original). Devuelve true si dibujó algo. */
 export function drawOverlay(c, W, H, t, phrases) {
   c.clearRect(0, 0, W, H);

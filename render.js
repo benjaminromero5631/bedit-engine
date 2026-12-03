@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createCanvas } from '@napi-rs/canvas';
 import { PRESET } from './core/config.js';
-import { drawOverlay } from './core/draw.js';
+import { drawOverlay, drawWordCard } from './core/draw.js';
 import { outToSrc } from './core/cuts.js';
 import { registerFonts } from './fonts.js';
 import { run, lowPriority, alignFilter, measureLoudnorm, integratedLufs } from './media.js';
@@ -183,20 +183,33 @@ export async function renderVideo({ dir, input, info, plan, music, brollEvents =
   const blank = Buffer.alloc(W * H * 4);
   let lastSig = null, lastBuf = blank;
   const ps = plan.phrases;
+  const wc = plan.wordCardEvents || [];
   const pop = PRESET.highlight.popSec + 0.05;
+  let wcIdx = 0;
   for (let i = 0; i < q.frames; i++) {
     if (stdinErr) break;
-    const tSrc = outToSrc(q.keep, (i + 0.5) / FPS);
-    const act = [];
-    let anim = '';
-    for (let k = 0; k < ps.length; k++) {
-      if (tSrc >= ps[k].start && tSrc < ps[k].end) { act.push(k); if (ps[k].kind === 'dest' && tSrc - ps[k].start < pop) anim = i; }
+    const outT = (i + 0.5) / FPS;
+    while (wcIdx < wc.length && outT >= wc[wcIdx].t1) wcIdx++;
+    const card = wcIdx < wc.length && outT >= wc[wcIdx].t0 ? wc[wcIdx] : null;
+    const tSrc = outToSrc(q.keep, outT);
+    let sig, act = [], anim = '';
+    if (card) {
+      sig = 'wc:' + wcIdx;
+    } else {
+      for (let k = 0; k < ps.length; k++) {
+        if (tSrc >= ps[k].start && tSrc < ps[k].end) { act.push(k); if (ps[k].kind === 'dest' && tSrc - ps[k].start < pop) anim = i; }
+      }
+      sig = act.length ? act.join(',') + '|' + anim : '';
     }
-    const sig = act.length ? act.join(',') + '|' + anim : '';
     if (sig !== lastSig) {
       lastSig = sig;
-      if (!act.length) lastBuf = blank;
-      else {
+      if (card) {
+        drawWordCard(g, W, H, card.text);
+        const d = g.getImageData(0, 0, W, H).data;
+        lastBuf = Buffer.from(d.buffer, d.byteOffset, d.byteLength);
+      } else if (!act.length) {
+        lastBuf = blank;
+      } else {
         drawOverlay(g, W, H, tSrc, ps);
         const d = g.getImageData(0, 0, W, H).data;
         lastBuf = Buffer.from(d.buffer, d.byteOffset, d.byteLength);

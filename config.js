@@ -69,6 +69,9 @@ export const PRESET = {
     burstMin: 6,                    // palabras por ráfaga: entre 6 y 8
     burstMax: 8,
     minWordDur: 0.22,                // piso de duración en pantalla por palabra (legibilidad)
+    maxWordDur: 1.1,                 // techo: evita que una palabra quede "pegada" en pantalla
+                                      // (puede pasar si su marca de tiempo cae justo al borde de
+                                      // un corte y el mapeo a tiempo de salida se infla de más)
     bg: '#ffffff',
     fill: '#111111',
     fontFamily: 'Inter',

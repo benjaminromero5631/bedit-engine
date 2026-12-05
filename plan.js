@@ -115,7 +115,11 @@ export function generateWordCards({ words = [], keep, outDuration, seed = 1 }) {
     const s = srcToOut(keep, w.start);
     const e = srcToOut(keep, w.end);
     const text = stripPunct(w.text || w.raw || '');
-    if (!(e > s) || !text) continue;
+    // Si una palabra cae justo al borde de un corte, su tiempo de inicio/fin en la fuente
+    // puede mapear a un hueco grande en la salida (como si el corte "atravesara" la palabra).
+    // Si pasa eso, mejor no usarla como ancla de una ráfaga: se vería pegada en pantalla
+    // mucho más de lo real mientras el audio real ya avanzó varias palabras más.
+    if (!(e > s) || !text || e - s > C.maxWordDur * 1.3) continue;
     live.push({ s, e, text });
   }
   if (live.length < 2) return [];
@@ -132,7 +136,7 @@ export function generateWordCards({ words = [], keep, outDuration, seed = 1 }) {
     for (let k = 0; k < burstLen; k++) {
       const w = live[wi + k];
       const s = Math.max(w.s, tEnd);
-      const dur = Math.max(C.minWordDur, w.e - w.s);
+      const dur = Math.min(C.maxWordDur, Math.max(C.minWordDur, w.e - w.s));
       const e = s + dur;
       if (e > outDuration - C.endBeforeSec) break;
       burst.push({ t0: s, t1: e, text: w.text });

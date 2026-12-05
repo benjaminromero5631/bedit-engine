@@ -34,7 +34,12 @@ export async function rerenderJob({ dir, input, project, music, setStatus, signa
   const info = project.info || (await probe(input));
   setStatus('renderizando', 0.02);
   const wordCard = project.options?.wordCard !== false;
-  const plan = replan({ phrases: project.phrases, words: project.words, fillers: project.fillers, cuts: project.cuts, duration: info.duration, seed: project.seed || 1, zoomEvents: project.zoomEvents || null, wordCardEvents: project.wordCardEvents || null, wordCard });
+  // Las tarjetas de palabra se recalculan siempre desde cero aquí (nunca se reusan las
+  // guardadas): son 100% automáticas y determinísticas por seed+cortes, así que no hay
+  // ganancia en reusarlas, y reusarlas puede dejarlas desalineadas si los cortes cambiaron
+  // en algún paso anterior sin volver a generarlas (bug: una palabra quedaba "pegada" en
+  // pantalla varios segundos mientras el audio seguía avanzando).
+  const plan = replan({ phrases: project.phrases, words: project.words, fillers: project.fillers, cuts: project.cuts, duration: info.duration, seed: project.seed || 1, zoomEvents: project.zoomEvents || null, wordCardEvents: null, wordCard });
   const merged = { ...project, phrases: plan.phrases, zoomEvents: plan.zoomEvents, wordCardEvents: plan.wordCardEvents };
   const brollEvents = [];
   for (const event of project.brollEvents || []) {

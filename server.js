@@ -630,7 +630,8 @@ const server = http.createServer(async (req, res) => {
         const next = {
           ...project,
           options: { ...project.options, wordCard: enabled },
-          // null fuerza a regenerar ráfagas nuevas al encender; apagado siempre queda vacío sin importar esto.
+          // rerenderJob siempre recalcula las ráfagas desde cero (no reusa esto); lo que de
+          // verdad prende/apaga la tarjeta es options.wordCard de abajo.
           wordCardEvents: enabled ? null : [],
         };
         // También en job.options para que el botón (que lee el estado desde el job) muestre lo correcto.

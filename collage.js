@@ -12,7 +12,7 @@ import { renderCollageVideo, musicAudioFilter } from './collageRender.js';
 import { listCollageImages, collageImageFile } from './collageImages.js';
 import { chooseCollageMode, chooseCollageImages, buildDynamicSchedule, chooseSubtitleStyles } from './collageSelect.js';
 import { detectFacePosition } from './collageFace.js';
-import { musicByName } from './jobs.js';
+import { musicByName, createJob, updateJob, enqueue, pickWordCardDefault } from './jobs.js';
 
 const ROOT = path.join(process.env.DATA_DIR || '/data', 'collage');
 const DRAFTS = path.join(ROOT, 'drafts');
@@ -302,4 +302,28 @@ export async function removeCollageDraft(id) {
   if (!exists) return false;
   await fs.rm(dir, { recursive: true, force: true });
   return true;
+}
+
+// Reusa el video original (sin cortes) de este borrador de collage como insumo
+// de un trabajo nuevo de Talking Head normal. Se copia tal cual (sin recodificar)
+// para no perder calidad; Talking Head transcribe y arma su propio plan desde
+// cero, igual que con cualquier subida (espejo de /jobs/:id/send-to-collage).
+export async function sendCollageDraftToTalkingHead(id) {
+  const draft = await readDraftRaw(id);
+  if (!draft) throw new Error('No existe ese borrador');
+  const dir = draftDir(id);
+  const ext = (await fs.readdir(dir)).find((f) => f.startsWith('input.'))?.split('.').pop() || 'mp4';
+  const sourcePath = path.join(dir, `input.${ext}`);
+  try { await fs.access(sourcePath); } catch { throw new Error('No se encontró el video original de este borrador'); }
+  const { job, dir: jobDir } = await createJob({ ext: `.${ext}` });
+  try {
+    await fs.copyFile(sourcePath, path.join(jobDir, job.input));
+    const options = { wordCard: await pickWordCardDefault() };
+    await updateJob(job.id, { options, name: draft.title || null, format: 'talking-head' });
+    await enqueue(job.id);
+    return { id: job.id, status: 'en cola' };
+  } catch (error) {
+    await fs.rm(jobDir, { recursive: true, force: true });
+    throw error;
+  }
 }

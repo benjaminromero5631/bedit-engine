@@ -197,7 +197,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (sub === 'typography' && req.method === 'PATCH') {
         let body; try { body = JSON.parse((await readBody(req)).toString('utf8')); } catch { return send(res, 400, { error: 'Cuerpo no es JSON' }); }
-        try { const next = await applyPhraseDraftTypography(draftId, body); return send(res, 200, { ok: true, id: next.id, phrase: next.phrase, fontStyle: next.fontStyle, musicName: next.musicName }); }
+        try { const next = await applyPhraseDraftTypography(draftId, body); return send(res, 200, { ok: true, id: next.id, phrase: next.phrase, fontStyle: next.fontStyle, textStyle: next.textStyle, musicName: next.musicName }); }
         catch (e) { return send(res, 409, { error: e.message }); }
       }
       if (sub === 'regenerate' && req.method === 'POST') {
@@ -495,7 +495,7 @@ const server = http.createServer(async (req, res) => {
       }
       return send(res, 200, { ok: true, removed, skipped });
     }
-    m = p.match(/^\/jobs\/([a-f0-9]{16})(?:\/(result|project|rerender|input|envelope|review|edit|approve|state|music|word-card|cancel|send-to-collage))?$/);
+    m = p.match(/^\/jobs\/([a-f0-9]{16})(?:\/(result|project|rerender|input|envelope|review|edit|approve|state|music|word-card|cancel|send-to-collage|recut))?$/);
     if (m) {
       const [, id, sub] = m;
       const job = await readJob(id);
@@ -623,6 +623,21 @@ const server = http.createServer(async (req, res) => {
         await updateJob(id, { approved: false, published: false });
         await enqueue(id, 'rerender', next);
         return send(res, 202, { id, status: 'en cola' });
+      }
+      if (sub === 'recut' && req.method === 'POST') {
+        if (job.status !== 'listo') return send(res, 409, { error: 'Todavía se está procesando' });
+        let project;
+        try { project = JSON.parse(await fsp.readFile(path.join(dir, 'project.json'), 'utf8')); }
+        catch { return send(res, 409, { error: 'Este video no tiene proyecto guardado' }); }
+        if (!Array.isArray(project.words) || !project.words.length || !project.words[0].raw) {
+          return send(res, 400, { error: 'Versión antigua sin palabras editables' });
+        }
+        try {
+          const next = await strengthenJobCuts({ dir, project, sensitivity: 'fuerte' });
+          await updateJob(id, { options: { ...job.options, sensitivity: 'fuerte' }, approved: false, published: false });
+          await enqueue(id, 'rerender', next);
+          return send(res, 202, { id, status: 'en cola' });
+        } catch (e) { return send(res, 400, { error: e.message }); }
       }
       if (sub === 'word-card' && req.method === 'POST') {
         if (['en cola', 'analizando', 'transcribiendo', 'renderizando'].includes(job.status)) return send(res, 409, { error: 'Todavía se está procesando' });

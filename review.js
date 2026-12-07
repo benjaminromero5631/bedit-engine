@@ -294,6 +294,7 @@ function render(d) {
     '<div class="legend" style="margin:6px 0 0">Click en una pista para aplicarla al toque (queda de fondo, bajo volumen, sin tapar tu voz). Dale play al video para escucharla ya mezclada. ★ = predeterminada para videos nuevos.</div>' +
     '<div class="mlist" id="mList"><span class="msg">Cargando…</span></div></div>';
   h += '<div class="bar">';
+  if (st !== 'eliminado' && d.editable) h += '<button id="recutJob">✂ Cortes más fuertes</button>';
   if (st !== 'eliminado') h += '<button id="sendCollage">➡️ Enviar a Talking Head + Collage</button>';
   if (d.editable) h += '<button class="pri" id="apply" disabled>Aplicar cambios</button>';
   if (st === 'pendiente') h += '<button id="approve">Aprobar ✔</button><button class="dng" id="del">Eliminar</button>';
@@ -340,6 +341,14 @@ function render(d) {
     api('/jobs/' + cur + '/word-card', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled: turnOn }) })
       .then(function () { openJob(cur); })
       .catch(function (e) { wct.disabled = false; alert('No se pudo cambiar: ' + e.message); openJob(cur); });
+  };
+  var rc = document.getElementById('recutJob');
+  if (rc) rc.onclick = function () {
+    if (!confirm('Se recalcularán los cortes de este video con el perfil más estricto (menos espacios vacíos) y se volverá a renderizar. ¿Continuar?')) return;
+    rc.disabled = true; rc.textContent = 'Recalculando…';
+    api('/jobs/' + cur + '/recut', { method: 'POST' }).then(function () { openJob(cur); }).catch(function (e) {
+      alert(e.message); rc.disabled = false; rc.textContent = '✂ Cortes más fuertes';
+    });
   };
   var sc = document.getElementById('sendCollage');
   if (sc) sc.onclick = function () {

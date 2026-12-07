@@ -23,6 +23,19 @@ let libraryMutation = Promise.resolve();
 const clean = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const rand = (n) => crypto.randomInt(Math.max(1, n));
 const shuffle = (items) => { const a = [...items]; for (let i = a.length - 1; i > 0; i--) { const j = rand(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+// Estilos de texto para la frase (misma tipograf\u00eda Inter, var\u00eda el grosor y el color).
+// Uno se elige al azar al crear cada video; se puede cambiar a mano desde el editor.
+export const TEXT_STYLES = {
+  'blanco-grueso': { label: 'Blanco grueso (cl\u00e1sico)', weight: 900, color: '#ffffff' },
+  'blanco-fino': { label: 'Blanco fino', weight: 500, color: '#ffffff' },
+  'naranjo-fino': { label: 'Naranjo fino', weight: 500, color: '#ffa94d' },
+  'amarillo-fino': { label: 'Amarillo fino', weight: 500, color: '#ffe066' },
+  'ambar-fino': { label: '\u00c1mbar fino', weight: 600, color: '#ffc94d' },
+};
+// Variedad aleatoria al crear: no incluye el cl\u00e1sico blanco grueso (ese queda como opci\u00f3n manual).
+const RANDOM_TEXT_STYLES = ['blanco-fino', 'naranjo-fino', 'amarillo-fino', 'ambar-fino'];
+function pickRandomTextStyle() { return RANDOM_TEXT_STYLES[rand(RANDOM_TEXT_STYLES.length)]; }
 const draftDir = (id) => path.join(DRAFTS, id);
 const safeId = (id) => /^[a-f0-9]{16}$/.test(id);
 
@@ -280,12 +293,14 @@ async function remember(draft) {
   await writeJson(STATE, state);
 }
 
-function drawPhrase(phrase, outPath, fontStyle = 'montserrat') {
+function drawPhrase(phrase, outPath, textStyle = 'blanco-grueso') {
   registerFonts();
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext('2d');
-  // Tipografía unificada con el resto del formato (Inter), en vez de Montserrat.
-  const weight = fontStyle === 'montserrat-heavy' ? 900 : 700;
+  // Tipografía unificada con el resto del formato (Inter, en vez de Montserrat);
+  // el grosor y el color varían según el estilo elegido (ver TEXT_STYLES arriba).
+  const style = TEXT_STYLES[textStyle] || TEXT_STYLES['blanco-grueso'];
+  const weight = style.weight;
   const outlined = false;
   const family = 'Inter';
   const manualLines = String(phrase || '').replace(/\r\n?/g, '\n').trim().split('\n');
@@ -310,7 +325,7 @@ function drawPhrase(phrase, outPath, fontStyle = 'montserrat') {
   lines = wrap(px);
   while ((lines.some((line) => ctx.measureText(line).width > W * 0.88) || lines.length * px * 1.18 > H * 0.72) && px > 22) { px -= 2; lines = wrap(px); }
   const lineH = px * 1.18, y0 = H / 2 - ((lines.length - 1) * lineH) / 2;
-  ctx.save(); ctx.font = `${weight} ${px}px ${family}, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
+  ctx.save(); ctx.font = `${weight} ${px}px ${family}, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = style.color;
   ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = px * 0.32; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = px * 0.06;
   if (outlined) { ctx.strokeStyle = 'rgba(0,0,0,0.9)'; ctx.lineWidth = 4; ctx.lineJoin = 'round'; }
   lines.forEach((line, i) => {
@@ -360,18 +375,18 @@ async function ensurePhraseBase(draft) {
   return baseFile;
 }
 
-async function composePhraseOutput({ draft, baseFile, outputFile, phrase = draft.phrase, fontStyle = draft.fontStyle || 'montserrat', musicName = draft.musicName }) {
+async function composePhraseOutput({ draft, baseFile, outputFile, phrase = draft.phrase, textStyle = draft.textStyle || 'blanco-grueso', musicName = draft.musicName }) {
   const selectedMusic = String(musicName || '');
   const music = selectedMusic ? await musicByName(selectedMusic) : null;
   if (selectedMusic && !music) throw new Error('No pude acceder a la canción elegida; elige otra pista');
   const duration = Number(draft.duration) || draft.events.reduce((sum, event) => sum + Number(event.duration), 0);
   const overlayPath = path.join(draftDir(draft.id), 'phrase-overlay.png');
-  await drawPhrase(phrase, overlayPath, fontStyle);
+  await drawPhrase(phrase, overlayPath, textStyle);
   const fade = Math.min(0.8, Math.max(0.15, duration / 12));
   const graph = [
     '[1:v]format=rgba[text]',
     '[0:v][text]overlay=0:0:format=auto:shortest=1,format=yuv420p[vout]',
-    ...(music ? [`[2:a]aresample=48000,aformat=channel_layouts=stereo,atrim=duration=${duration.toFixed(3)},asetpts=PTS-STARTPTS,loudnorm=I=-14:TP=-1.0:LRA=11,afade=t=out:st=${Math.max(0, duration - fade).toFixed(3)}:d=${fade.toFixed(3)},alimiter=limit=0.95:level=disabled[aout]`] : []),
+    ...(music ? [`[2:a]aresample=48000,aformat=channel_layouts=stereo,atrim=duration=${duration.toFixed(3)},asetpts=PTS-STARTPTS,loudnorm=I=-17:TP=-1.5:LRA=11,afade=t=out:st=${Math.max(0, duration - fade).toFixed(3)}:d=${fade.toFixed(3)},alimiter=limit=0.95:level=disabled[aout]`] : []),
   ].join(';');
   await fs.rm(outputFile, { force: true });
   const args = ['-y', '-v', 'error', '-nostats', '-filter_complex_threads', process.env.THREADS || '2', '-i', baseFile, '-loop', '1', '-framerate', String(FPS), '-i', overlayPath];
@@ -460,7 +475,7 @@ export async function createPhraseDraft(phrase, musicMode = 'random') {
   const { plan, music } = await chooseFreshMix(text, [], { music: !silent });
   if (!silent && !music) throw new Error('No pude seleccionar música de la biblioteca de B‑Edit');
   const id = crypto.randomBytes(8).toString('hex');
-  const draft = { id, phrase: text, fontStyle: 'montserrat-heavy', typographyVersion: 3, status: 'renderizando', progress: 0.03, approved: false, published: false, deleted: false, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), duration: plan.duration, events: plan.events, musicName: music?.name || '', warning: plan.warning, error: null };
+  const draft = { id, phrase: text, fontStyle: 'montserrat-heavy', textStyle: pickRandomTextStyle(), typographyVersion: 3, status: 'renderizando', progress: 0.03, approved: false, published: false, deleted: false, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), duration: plan.duration, events: plan.events, musicName: music?.name || '', warning: plan.warning, error: null };
   await fs.mkdir(draftDir(id), { recursive: true }); await saveDraft(draft); startRender(draft);
   return draft;
 }
@@ -468,7 +483,7 @@ export async function listPhraseDrafts() {
   const out = [];
   for (const id of await fs.readdir(DRAFTS).catch(() => [])) {
     const d = await readDraftRaw(id);
-    if (d && !d.deleted) out.push({ id: d.id, phrase: d.phrase, fontStyle: d.fontStyle || 'montserrat', typographyVersion: d.typographyVersion || 0, status: d.status, progress: d.progress, approved: !!d.approved, published: !!d.published, createdAt: d.createdAt, updatedAt: d.updatedAt, duration: d.duration, warning: d.warning, error: d.error, musicName: d.musicName, events: d.events });
+    if (d && !d.deleted) out.push({ id: d.id, phrase: d.phrase, fontStyle: d.fontStyle || 'montserrat', textStyle: d.textStyle || 'blanco-grueso', typographyVersion: d.typographyVersion || 0, status: d.status, progress: d.progress, approved: !!d.approved, published: !!d.published, createdAt: d.createdAt, updatedAt: d.updatedAt, duration: d.duration, warning: d.warning, error: d.error, musicName: d.musicName, events: d.events });
   }
   return out.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
@@ -498,7 +513,7 @@ export async function applyPhraseDraftMusic(id, musicName) {
     const duration = Number(draft.duration) || (await probe(finalFile)).duration;
     if (track) {
       const fade = Math.min(0.8, Math.max(0.15, duration / 12));
-      const graph = `[1:a]aresample=48000,aformat=channel_layouts=stereo,atrim=duration=${duration.toFixed(3)},asetpts=PTS-STARTPTS,loudnorm=I=-14:TP=-1.0:LRA=11,afade=t=out:st=${Math.max(0, duration - fade).toFixed(3)}:d=${fade.toFixed(3)},alimiter=limit=0.95:level=disabled[aout]`;
+      const graph = `[1:a]aresample=48000,aformat=channel_layouts=stereo,atrim=duration=${duration.toFixed(3)},asetpts=PTS-STARTPTS,loudnorm=I=-17:TP=-1.5:LRA=11,afade=t=out:st=${Math.max(0, duration - fade).toFixed(3)}:d=${fade.toFixed(3)},alimiter=limit=0.95:level=disabled[aout]`;
       await run('ffmpeg', ['-y', '-v', 'error', '-nostats', '-i', finalFile, '-stream_loop', '-1', '-i', track.path, '-filter_complex', graph, '-map', '0:v:0', '-map', '[aout]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-t', duration.toFixed(3), '-movflags', '+faststart', tempFile]);
     } else {
       await run('ffmpeg', ['-y', '-v', 'error', '-nostats', '-i', finalFile, '-map', '0:v:0', '-c:v', 'copy', '-an', '-t', duration.toFixed(3), '-movflags', '+faststart', tempFile]);
@@ -521,18 +536,20 @@ export async function applyPhraseDraftTypography(id, input) {
   const phrase = String(input.phrase ?? draft.phrase).trim();
   if (!phrase || phrase.length > 120) throw new Error('La frase debe tener entre 1 y 120 caracteres');
   const fontStyle = 'montserrat-heavy';
+  const textStyle = String(input.textStyle ?? draft.textStyle ?? 'blanco-grueso');
+  if (!TEXT_STYLES[textStyle]) throw new Error('Ese estilo de texto no existe');
   const musicName = String(input.musicName ?? draft.musicName ?? '');
   if (musicName && !await musicByName(musicName)) throw new Error('Esa canción no está disponible');
   if (active.has(id)) throw new Error('El video está ocupado en otra operación');
-  if (fontStyle === (draft.fontStyle || 'montserrat') && phrase === draft.phrase && musicName === draft.musicName && draft.typographyVersion === 3) return draft;
+  if (textStyle === (draft.textStyle || 'blanco-grueso') && phrase === draft.phrase && musicName === draft.musicName && draft.typographyVersion === 3) return draft;
   active.set(id, true);
   const dir = draftDir(id), finalFile = path.join(dir, 'final.mp4');
   const tempFile = path.join(dir, `final.text-${crypto.randomBytes(4).toString('hex')}.mp4`);
   try {
     const baseFile = await ensurePhraseBase(draft);
-    await composePhraseOutput({ draft, baseFile, outputFile: tempFile, phrase, fontStyle, musicName });
+    await composePhraseOutput({ draft, baseFile, outputFile: tempFile, phrase, textStyle, musicName });
     await fs.rename(tempFile, finalFile);
-    draft.phrase = phrase; draft.fontStyle = fontStyle; draft.musicName = musicName; draft.typographyVersion = 3;
+    draft.phrase = phrase; draft.fontStyle = fontStyle; draft.textStyle = textStyle; draft.musicName = musicName; draft.typographyVersion = 3;
     if (input.preserveState !== true) { draft.approved = false; draft.published = false; }
     draft.updatedAt = new Date().toISOString();
     await saveDraft(draft);
@@ -554,7 +571,7 @@ export async function editQueuedPhrase(id, phrase) {
     const draft = await readDraftRaw(id);
     if (!draft || draft.deleted || draft.status !== 'en_cola') throw new Error('Este video ya no está en la cola.');
     draft.phrase = text; draft.events = plan.events; draft.duration = plan.duration;
-    draft.musicName = music?.name || ''; draft.fontStyle = 'montserrat-heavy'; draft.typographyVersion = 3; draft.warning = plan.warning; draft.progress = 0;
+    draft.musicName = music?.name || ''; draft.fontStyle = 'montserrat-heavy'; draft.textStyle = draft.textStyle || pickRandomTextStyle(); draft.typographyVersion = 3; draft.warning = plan.warning; draft.progress = 0;
     draft.updatedAt = new Date().toISOString();
     await saveDraft(draft);
     Object.assign(queued, draft);
@@ -587,7 +604,7 @@ export async function editPhraseDraft(id, input) {
   if (duration < 8 || duration > 10) throw new Error('La duración final debe quedar entre 8 y 10 segundos');
   let musicName = input.musicName === undefined ? draft.musicName : String(input.musicName || '');
   if (musicName && !await musicByName(musicName)) throw new Error('Elige una canción disponible');
-  draft.phrase = phrase; draft.fontStyle = fontStyle; draft.typographyVersion = 3; draft.events = events; draft.duration = duration; draft.musicName = musicName;
+  draft.phrase = phrase; draft.fontStyle = fontStyle; draft.textStyle = draft.textStyle || pickRandomTextStyle(); draft.typographyVersion = 3; draft.events = events; draft.duration = duration; draft.musicName = musicName;
   draft.status = 'renderizando'; draft.progress = 0.03; draft.error = null; draft.approved = false; draft.published = false; draft.updatedAt = new Date().toISOString();
   await saveDraft(draft); startRender(draft);
   return draft;
@@ -598,7 +615,7 @@ export async function regeneratePhraseDraft(id) {
   if (active.has(id)) throw new Error('El video todavía se está renderizando');
   const { plan, music } = await chooseFreshMix(draft.phrase, [draft.musicName], { music: !!draft.musicName });
   if (draft.musicName && !music) throw new Error('No hay música disponible en B‑Edit');
-  draft.events = plan.events; draft.duration = plan.duration; draft.musicName = music?.name || ''; draft.fontStyle = 'montserrat-heavy'; draft.typographyVersion = 3; draft.warning = plan.warning;
+  draft.events = plan.events; draft.duration = plan.duration; draft.musicName = music?.name || ''; draft.fontStyle = 'montserrat-heavy'; draft.textStyle = draft.textStyle || pickRandomTextStyle(); draft.typographyVersion = 3; draft.warning = plan.warning;
   draft.status = 'renderizando'; draft.progress = 0.03; draft.error = null; draft.approved = false; draft.published = false; draft.updatedAt = new Date().toISOString();
   await saveDraft(draft); startRender(draft);
   return draft;

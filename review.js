@@ -258,6 +258,7 @@ function render(d) {
   brollClips = d.brollClips || [];
   brollSuggestions = d.brollSuggestions || [];
   brollEvents = (d.brollEvents || []).map(function (e) { return { clipId: e.clipId, at: e.at, sourceAt: e.sourceAt, duration: e.duration }; });
+  manualCuts = (d.manualCuts || []).map(function (m) { return { s: m.s, e: m.e }; });
   words = d.words;
   words.forEach(function (w) { if (w.i >= 0 && w.x) removed[w.i] = true; if (w.i >= 0 && w.k) restored[w.i] = true; });
   var busy = ['en cola', 'analizando', 'transcribiendo', 'renderizando', 'cancelando'].indexOf(d.status) >= 0;
@@ -284,11 +285,9 @@ function render(d) {
     h += '<div class="mode"><button id="m1">Quitar palabras</button><button id="m2">Editar texto</button><button id="m3">Mover tiempo</button></div>';
     h += '<div class="words" id="words"></div>';
   h += '<div class="legend"><span style="color:var(--rep)">naranja</span> = repetición quitada sola · <span style="color:var(--usr)">rojo</span> = la quitaste tú · <span style="box-shadow:inset 0 -2px 0 var(--sus)">subrayado</span> = revisar (incluye confianza baja de Whisper; pasa el cursor para ver el dato) · gris = muletilla/corte · <span style="border-bottom:2px dashed var(--ac)">subrayado punteado</span> = editada/movida. La confianza baja solo marca revisión, no borra la palabra. "Quitar palabras": toca para quitar/recuperar; las palabras restauradas desde cortes se marcan en verde. "Editar texto": toca para corregir. "Mover tiempo": toca y escribe cuántos cuadros (1/30s) desplazar esa palabra/subtítulo.</div>';
-  h += '<div class="tl"><div class="legend" style="margin-top:0">Línea de tiempo del video original: amarillo rayado = tramo que se quitará automáticamente; rojo = corte manual. El cursor sigue el video aunque haya cortes. Arrastra sobre el audio para añadir un corte manual; si toca palabras, aparecerá un aviso antes de aplicar.</div><div class="tl-scroll"><div id="tlwrap" class="tl-wrap"></div></div><div id="tllist" class="tl-list"></div><div id="tlwarning" class="tl-warning"></div></div>';
   } else {
     h += '<p class="msg">Este video es de una versión anterior: se puede ver y aprobar, pero no editar palabras.</p>';
   }
-  if (d.editable) h += '<section class="broll"><b>🎬 B-roll sugerido</b><p class="legend">Propuestas por coincidencia de etiquetas y palabras; no se agregan solas. El clip reemplaza la imagen por 1 segundo (máximo 2), manteniendo tu voz y música. Añade, cambia o quita clips y luego pulsa “Aplicar cambios”.</p><div id="brollBox"></div></section>';
   h += '<div class="music"><div class="mhead"><b>🎵 Música</b><button id="mUp">Subir canción</button></div>' +
     '<input type="file" id="mFile" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.flac,video/mp4,video/quicktime,.mov" style="display:none">' +
     '<div class="legend" style="margin:6px 0 0">Click en una pista para aplicarla al toque (queda de fondo, bajo volumen, sin tapar tu voz). Dale play al video para escucharla ya mezclada. ★ = predeterminada para videos nuevos.</div>' +
@@ -304,7 +303,6 @@ function render(d) {
   h += '<span class="msg" id="info"></span></div></div></div>';
   app.innerHTML = h;
   document.getElementById('back').onclick = showList;
-  drawBrollSection();
   wireBrollPreview();
   if (d.editable) {
     drawWords(true); setMode(mode);
@@ -312,7 +310,6 @@ function render(d) {
     document.getElementById('m2').onclick = function () { setMode('editar'); };
     document.getElementById('m3').onclick = function () { setMode('mover'); };
     document.getElementById('apply').onclick = apply;
-    initTimeline(d);
     refreshInfo();
   }
   wireMusic(d);

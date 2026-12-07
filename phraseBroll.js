@@ -220,12 +220,14 @@ async function chooseComposition(phrase) {
   if (!clips.length) throw new Error('Primero carga algunos videos en la biblioteca Frase + B-roll');
   const scored = clips.map((clip) => ({ clip, ...scoreTags(phrase, clip.tags) }));
   const relevant = scored.filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
+  // Ventana de "clips recientes" más amplia y exigencia de frescura más baja: preferimos
+  // casi siempre dejar afuera lo ya usado, en vez de volver a los mismos clips tagueados.
   const recent = (await readState()).recentClipIds || [];
   let order = [...shuffle(relevant), ...shuffle(scored.filter((x) => !x.score))];
-  const fresh = order.filter((x) => !recent.slice(-12).includes(x.clip.id));
-  if (fresh.length >= Math.min(4, order.length)) order = fresh;
+  const fresh = order.filter((x) => !recent.slice(-30).includes(x.clip.id));
+  if (fresh.length >= Math.min(2, order.length)) order = fresh;
   if (!order.length) order = shuffle(scored);
-  const unique = order.slice(0, Math.min(6, order.length));
+  const unique = order.slice(0, Math.min(10, order.length));
   const warning = relevant.length < 4
     ? (relevant.length ? 'Había pocos clips con etiquetas relacionadas; completé la mezcla con otros clips disponibles. Revisa el contexto antes de aprobar.' : 'No encontré etiquetas relacionadas con la frase; usé clips disponibles al azar. Revisa el contexto antes de aprobar.')
     : '';
@@ -242,7 +244,8 @@ async function chooseComposition(phrase) {
     if (!candidates.length) candidates = choices.filter((c) => sequence.slice(-2).every((s) => s.clip.id !== c.id));
     if (!candidates.length) candidates = choices.filter((c) => sequence[sequence.length - 1]?.clip.id !== c.id);
     if (!candidates.length) candidates = choices;
-    const picked = weightedPick(candidates.map((clip) => ({ clip, score: scored.find((x) => x.clip.id === clip.id)?.score || 1 })));
+    // El puntaje por etiquetas se achica (tope 2) para que no siempre gane el mismo clip muy tagueado.
+    const picked = weightedPick(candidates.map((clip) => ({ clip, score: Math.min(2, scored.find((x) => x.clip.id === clip.id)?.score || 1) })));
     sequence.push({ clip: picked.clip, repeated: sequence.some((x) => x.clip.id === picked.clip.id) });
   }
 
@@ -286,7 +289,7 @@ async function chooseFreshMix(phrase, avoidMusic = [], options = {}) {
 }
 async function remember(draft) {
   const state = await readState();
-  state.recentClipIds = [...(state.recentClipIds || []), ...(draft.events || []).map((x) => x.clipId)].slice(-60);
+  state.recentClipIds = [...(state.recentClipIds || []), ...(draft.events || []).map((x) => x.clipId)].slice(-150);
   const combo = (draft.events || []).map((x) => x.clipId).join(',') + '|' + (draft.musicName || '');
   state.recentCombos = [...(state.recentCombos || []), combo].slice(-30);
   if (draft.musicName) state.recentMusic = [...(state.recentMusic || []), draft.musicName].slice(-12);

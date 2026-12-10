@@ -116,7 +116,7 @@ export async function musicAudioFilter(music, outDur, voiceLabel, musicIdx) {
   return { filter, musicArgs };
 }
 
-export async function renderVideo({ dir, input, info, plan, music, brollEvents = [], onProgress, signal }) {
+export async function renderVideo({ dir, input, info, plan, music, brollEvents = [], onProgress, signal, outputFile = 'final.mp4', voiceFile = 'voice.wav' }) {
   registerFonts();
   const q = quantizeKeep(plan.keep, info.duration);
   if (!q.frames) throw new Error('No quedó nada de video después de los cortes');
@@ -223,9 +223,9 @@ export async function renderVideo({ dir, input, info, plan, music, brollEvents =
     if (signal?.aborted) throw Object.assign(new Error('Render cancelado'), { name: 'AbortError' });
     const ln = await integratedLufs(out);
     if (signal?.aborted) throw Object.assign(new Error('Render cancelado'), { name: 'AbortError' });
-    await fs.rename(voiceTmp, path.join(dir, 'voice.wav'));
-    await fs.rename(out, path.join(dir, 'final.mp4'));
-    return { file: path.join(dir, 'final.mp4'), frames: q.frames, duration: outDur, lufs: ln.lufs, peak: ln.peak, segments: q.segs.length };
+    await fs.rename(voiceTmp, path.join(dir, voiceFile));
+    await fs.rename(out, path.join(dir, outputFile));
+    return { file: path.join(dir, outputFile), frames: q.frames, duration: outDur, lufs: ln.lufs, peak: ln.peak, segments: q.segs.length };
   } catch (error) {
     await Promise.all([fs.rm(out, { force: true }), fs.rm(voiceTmp, { force: true })]);
     throw error;

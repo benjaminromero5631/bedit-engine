@@ -104,7 +104,7 @@ button.dng{color:var(--usr)}
 var TOKEN = '';
 try { TOKEN = localStorage.getItem('bedit_token') || ''; } catch (e) {}
 var app = document.getElementById('app');
-var cur = null, removed = {}, restored = {}, edits = {}, times = {}, manualCuts = [], words = [], poll = null, dirty = false, tab = 'pendiente', mode = 'quitar', lastJobs = [], listNotice = '', brollClips = [], brollSuggestions = [], brollEvents = [], brollPreviewEvent = null;
+var cur = null, removed = {}, restored = {}, edits = {}, times = {}, manualCuts = [], words = [], poll = null, rawPoll = null, dirty = false, tab = 'pendiente', mode = 'quitar', lastJobs = [], listNotice = '', brollClips = [], brollSuggestions = [], brollEvents = [], brollPreviewEvent = null;
 var tlPxPerSec = 0, tlDur = 0, tlKeep = [];
 
 function api(path, opts) {
@@ -248,7 +248,7 @@ function drawList() {
 }
 
 function openJob(id) {
-  cur = id; removed = {}; restored = {}; edits = {}; times = {}; manualCuts = []; dirty = false; mode = 'quitar'; clearInterval(poll);
+  cur = id; removed = {}; restored = {}; edits = {}; times = {}; manualCuts = []; dirty = false; mode = 'quitar'; clearInterval(poll); clearInterval(rawPoll);
   app.innerHTML = '<p class="msg">Cargando…</p>';
   api('/jobs/' + id + '/review').then(function (d) { render(d); }).catch(function (e) { app.innerHTML = '<p class="msg">Error: ' + esc(e.message) + '</p><button onclick="showList()">Volver</button>'; });
 }
@@ -281,6 +281,11 @@ function render(d) {
   h += '<div class="bar" style="margin:4px 0 14px"><button id="wordCardToggle"' + (d.wordCardEnabled ? ' class="on"' : '') + '>' + (d.wordCardEnabled ? '🔤 Tarjetas de palabra: Sí' : '🔤 Tarjetas de palabra: No (modo crudo)') + '</button><span class="legend">De vez en cuando se ve una palabra grande a pantalla completa en vez del talking head. Actívalo o apágalo para este video.</span></div>';
   h += '<div class="detail"><div id="previewWrap"><video id="v" controls playsinline src="/jobs/' + cur + '/result?t=' + encodeURIComponent(TOKEN) + '&v=' + Date.now() + '"></video><video id="brollPreview" muted playsinline></video></div><div>';
   if (['aprobado', 'publicado'].includes(st) && d.status === 'listo') { h += '<a class="download" href="/jobs/' + cur + '/result?t=' + encodeURIComponent(TOKEN) + '" download>⬇️ Descargar video</a>'; }
+  if (d.editable && st !== 'eliminado') {
+    if (d.raw && d.raw.status === 'procesando') h += '<p class="msg" id="rawStatus">Generando versión cruda… ' + Math.round((d.raw.progress || 0) * 100) + '%</p>';
+    else if (d.raw && d.raw.status === 'listo') h += '<p class="msg">Versión cruda (sin subtítulo) lista. <a class="download" href="/jobs/' + cur + '/raw?t=' + encodeURIComponent(TOKEN) + '" download>⬇️ Descargar versión cruda</a></p>';
+    else if (d.raw && d.raw.status === 'error') h += '<p class="msg">No se pudo generar la versión cruda: ' + esc(d.raw.error || '') + '</p>';
+  }
   if (d.editable) {
     h += '<div class="mode"><button id="m1">Quitar palabras</button><button id="m2">Editar texto</button><button id="m3">Mover tiempo</button></div>';
     h += '<div class="words" id="words"></div>';
@@ -294,6 +299,7 @@ function render(d) {
     '<div class="mlist" id="mList"><span class="msg">Cargando…</span></div></div>';
   h += '<div class="bar">';
   if (st !== 'eliminado' && d.editable) h += '<button id="recutJob">✂ Cortes más fuertes</button>';
+  if (st !== 'eliminado' && d.editable && (!d.raw || d.raw.status !== 'procesando')) h += '<button id="rawJob">🎬 Versión cruda (sin subtítulo)</button>';
   if (st !== 'eliminado') h += '<button id="sendCollage">➡️ Enviar a Talking Head + Collage</button>';
   if (d.editable) h += '<button class="pri" id="apply" disabled>Aplicar cambios</button>';
   if (st === 'pendiente') h += '<button id="approve">Aprobar ✔</button><button class="dng" id="del">Eliminar</button>';
@@ -347,6 +353,22 @@ function render(d) {
       alert(e.message); rc.disabled = false; rc.textContent = '✂ Cortes más fuertes';
     });
   };
+  var rw = document.getElementById('rawJob');
+  if (rw) rw.onclick = function () {
+    if (!confirm('Se genera una versión aparte de este video, solo con cortes (los más fuertes), sin subtítulo, sin tarjeta de palabra, sin zoom y sin B-roll. El video que ya tienes no se toca; quedan los dos. ¿Continuar?')) return;
+    rw.disabled = true; rw.textContent = 'Generando…';
+    api('/jobs/' + cur + '/raw', { method: 'POST' }).then(function () { openJob(cur); }).catch(function (e) {
+      alert(e.message); rw.disabled = false; rw.textContent = '🎬 Versión cruda (sin subtítulo)';
+    });
+  };
+  if (d.raw && d.raw.status === 'procesando') {
+    rawPoll = setInterval(function () {
+      api('/jobs/' + cur + '/review').then(function (n) {
+        if (!n.raw || n.raw.status !== 'procesando') { clearInterval(rawPoll); render(n); }
+        else { var st2 = document.getElementById('rawStatus'); if (st2) st2.textContent = 'Generando versión cruda… ' + Math.round((n.raw.progress || 0) * 100) + '%'; }
+      });
+    }, 3000);
+  }
   var sc = document.getElementById('sendCollage');
   if (sc) sc.onclick = function () {
     if (!confirm('¿Enviar el video original (sin cortes) a Talking Head + Collage? Se crea un borrador nuevo allí; este video no se toca.')) return;

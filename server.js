@@ -495,7 +495,7 @@ const server = http.createServer(async (req, res) => {
       }
       return send(res, 200, { ok: true, removed, skipped });
     }
-    m = p.match(/^\/jobs\/([a-f0-9]{16})(?:\/(result|project|rerender|input|envelope|review|edit|approve|state|music|word-card|cancel|send-to-collage|recut))?$/);
+    m = p.match(/^\/jobs\/([a-f0-9]{16})(?:\/(result|project|rerender|input|envelope|review|edit|approve|state|music|word-card|cancel|send-to-collage|recut|raw))?$/);
     if (m) {
       const [, id, sub] = m;
       const job = await readJob(id);
@@ -536,7 +536,7 @@ const server = http.createServer(async (req, res) => {
         try { project = JSON.parse(await fsp.readFile(path.join(dir, 'project.json'), 'utf8')); } catch {}
         const out = { id, name: pub.name, status: pub.status, progress: pub.progress, error: pub.error, kind: pub.kind, lastRenderCancelled: !!pub.lastRenderCancelled, approved: !!pub.approved, published: !!pub.published, deleted: !!pub.deleted, editable: false, words: [], duration: 0, manualCuts: [],
           musicOff: pub.options?.music === false, musicName: pub.options?.musicName ?? (pub.stats?.musicName ?? null), brollEvents: [], brollClips: [], brollSuggestions: [],
-          wordCardEnabled: pub.options?.wordCard !== false };
+          wordCardEnabled: pub.options?.wordCard !== false, raw: pub.raw || null };
         if (project) {
           out.duration = project.info.duration;
           out.manualCuts = project.manualCuts || [];
@@ -638,6 +638,23 @@ const server = http.createServer(async (req, res) => {
           await enqueue(id, 'rerender', next);
           return send(res, 202, { id, status: 'en cola' });
         } catch (e) { return send(res, 400, { error: e.message }); }
+      }
+      if (sub === 'raw' && req.method === 'POST') {
+        // Versión aparte "cruda": solo cortes (perfil más fuerte), sin subtítulo, sin
+        // tarjeta de palabra, sin zoom y sin B-roll. No reemplaza el video editado normal.
+        if (job.status !== 'listo') return send(res, 409, { error: 'Todavía se está procesando' });
+        let project;
+        try { project = JSON.parse(await fsp.readFile(path.join(dir, 'project.json'), 'utf8')); }
+        catch { return send(res, 409, { error: 'Este video no tiene proyecto guardado' }); }
+        if (!Array.isArray(project.words) || !project.words.length || !project.words[0].raw) {
+          return send(res, 400, { error: 'Versión antigua sin palabras editables' });
+        }
+        await enqueue(id, 'raw');
+        return send(res, 202, { id, status: 'en cola' });
+      }
+      if (sub === 'raw' && req.method === 'GET') {
+        if (!job.raw || job.raw.status !== 'listo') return send(res, 409, { error: 'La versión cruda todavía no está lista' });
+        return streamFile(req, res, path.join(dir, 'raw.mp4'), 'video/mp4', `${job.name || id}_crudo.mp4`, 'inline');
       }
       if (sub === 'word-card' && req.method === 'POST') {
         if (['en cola', 'analizando', 'transcribiendo', 'renderizando'].includes(job.status)) return send(res, 409, { error: 'Todavía se está procesando' });

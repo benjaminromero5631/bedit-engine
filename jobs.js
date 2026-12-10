@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import fssync from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { processJob, rerenderJob } from './pipeline.js';
+import { processJob, rerenderJob, renderRawVersion } from './pipeline.js';
 
 export const DATA = process.env.DATA_DIR || '/data';
 export const JOBS = path.join(DATA, 'jobs');
@@ -42,8 +42,15 @@ export async function updateJob(id, patch) {
 
 export async function enqueue(id, kind = 'process', project = null) {
   const job = await readJob(id);
-  job.status = 'en cola'; job.progress = 0; job.error = null; job.kind = kind;
-  job.lastRenderCancelled = false;
+  job.kind = kind;
+  if (kind === 'raw') {
+    // No se toca job.status/progress/error del video principal: la versión cruda
+    // corre aparte y su estado vive solo en job.raw.
+    job.raw = { status: 'procesando', phase: 'en cola', progress: 0, error: null };
+  } else {
+    job.status = 'en cola'; job.progress = 0; job.error = null;
+    job.lastRenderCancelled = false;
+  }
   if (project) await fs.writeFile(path.join(JOBS, id, 'project_in.json'), JSON.stringify(project));
   await saveJob(job);
   queue.push(id);
@@ -54,6 +61,17 @@ export async function enqueue(id, kind = 'process', project = null) {
 export async function cancelJob(id) {
   const job = await readJob(id);
   if (!job) return { ok: false, status: 404, error: 'No existe ese trabajo' };
+  if (job.kind === 'raw') {
+    // La versión cruda es un sub-proceso aparte: cancelarla nunca toca el estado del
+    // video principal (job.status/progress), solo su propio job.raw.
+    const active = activeJobs.get(id);
+    if (active) { active.controller.abort(); return { ok: true, status: 202, job }; }
+    const queuedAt = queue.indexOf(id);
+    if (queuedAt >= 0) queue.splice(queuedAt, 1);
+    job.raw = { status: 'error', error: 'Cancelado por el usuario', updatedAt: new Date().toISOString() };
+    await saveJob(job);
+    return { ok: true, status: 200, job };
+  }
   if (!['en cola', 'analizando', 'transcribiendo', 'renderizando', 'cancelando'].includes(job.status)) {
     return { ok: false, status: 409, error: 'Este video no tiene un proceso que se pueda cancelar' };
   }
@@ -182,7 +200,12 @@ async function pump() {
     const job = await readJob(id);
     if (!job) { activeJobs.delete(id); continue; }
     const dir = path.join(JOBS, id);
-    const setStatus = (status, progress) => { if (controller.signal.aborted) return; job.status = status; job.progress = Math.round(progress * 1000) / 1000; saveJob(job).catch(() => {}); };
+    // La versión cruda (job.kind === 'raw') es un sub-render aparte: su progreso vive en
+    // job.raw, no en job.status/job.progress, para no hacer pensar al resto de la UI que el
+    // video principal (ya listo) se está volviendo a procesar.
+    const setStatus = job.kind === 'raw'
+      ? (status, progress) => { if (controller.signal.aborted) return; job.raw = { ...(job.raw || {}), status: 'procesando', phase: status, progress: Math.round(progress * 1000) / 1000 }; saveJob(job).catch(() => {}); }
+      : (status, progress) => { if (controller.signal.aborted) return; job.status = status; job.progress = Math.round(progress * 1000) / 1000; saveJob(job).catch(() => {}); };
     try {
       if (controller.signal.aborted) throw Object.assign(new Error('Proceso cancelado'), { name: 'AbortError' });
       setStatus('analizando', 0.01);
@@ -192,15 +215,25 @@ async function pump() {
       if (job.kind === 'rerender') {
         const project = JSON.parse(await fs.readFile(path.join(dir, 'project_in.json'), 'utf8'));
         stats = await rerenderJob({ dir, input, project, music, setStatus, signal: controller.signal });
+      } else if (job.kind === 'raw') {
+        const project = JSON.parse(await fs.readFile(path.join(dir, 'project.json'), 'utf8'));
+        stats = await renderRawVersion({ dir, input, project, music, setStatus, signal: controller.signal });
       } else {
         stats = await processJob({ dir, input, options: job.options, music, setStatus, signal: controller.signal });
       }
-      job.stats = stats; job.status = 'listo'; job.progress = 1; job.error = null;
-      job.lastRenderCancelled = false;
-      delete job.stats.file;
+      if (job.kind === 'raw') {
+        delete stats.file;
+        job.raw = { status: 'listo', error: null, stats, updatedAt: new Date().toISOString() };
+      } else {
+        job.stats = stats; job.status = 'listo'; job.progress = 1; job.error = null;
+        job.lastRenderCancelled = false;
+        delete job.stats.file;
+      }
     } catch (e) {
       console.error('Job', id, 'falló:', e.message);
-      if (controller.signal.aborted) {
+      if (job.kind === 'raw') {
+        job.raw = { status: 'error', error: controller.signal.aborted ? 'Cancelado por el usuario' : String(e.message).slice(0, 1500), updatedAt: new Date().toISOString() };
+      } else if (controller.signal.aborted) {
         job.status = job.kind === 'rerender' ? 'listo' : 'error';
         job.progress = job.kind === 'rerender' ? 1 : job.progress;
         job.error = job.kind === 'rerender' ? null : 'Proceso cancelado por el usuario';
@@ -209,7 +242,7 @@ async function pump() {
     }
     activeJobs.delete(id);
     await saveJob(job);
-    if (!job.lastRenderCancelled) { await notify(job); await push(job); }
+    if (job.kind !== 'raw' && !job.lastRenderCancelled) { await notify(job); await push(job); }
   }
   running = false;
 }

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { probe, extractAudio16k } from './media.js';
 import { transcribe } from './transcribe.js';
 import { makePlan, replan, editPlan } from './core/plan.js';
+import { keepFromCuts } from './core/cuts.js';
 import { renderVideo } from './render.js';
 import { brollFile } from './broll.js';
 
@@ -66,6 +67,36 @@ export async function editJob({ dir, project, removed, restored = new Set(), edi
     wordCard: project.options?.wordCard !== false,
   });
   return { ...project, options: { ...project.options, sensitivity }, words: plan.words, phrases: plan.phrases, cuts: plan.cuts, zoomEvents: plan.zoomEvents, wordCardEvents: plan.wordCardEvents, manualCuts: plan.manualCuts, brollEvents };
+}
+
+/** Genera una versión aparte totalmente cruda de un video de Talking Head: solo los cortes
+ * (con el perfil más fuerte), sin subtítulos, sin tarjeta de palabra, sin zoom y sin B-roll.
+ * No toca project.json ni final.mp4 de la versión editada normal; queda guardada aparte
+ * como raw.mp4, así que ambas versiones conviven. */
+export async function renderRawVersion({ dir, input, project, music, setStatus, signal }) {
+  const info = project.info || (await probe(input));
+  setStatus('renderizando', 0.02);
+  const removed = new Set(), restored = new Set();
+  (project.words || []).forEach((w, i) => {
+    if (w.x) removed.add(i);
+    if (w.k && !w.x) restored.add(i);
+  });
+  const next = await editJob({
+    dir, project, removed, restored, edits: {}, times: {},
+    manualCuts: project.manualCuts || [], brollEvents: [], sensitivity: 'fuerte',
+  });
+  // editJob no devuelve `keep` (se recalcula siempre desde `cuts`, igual que en rerenderJob).
+  const { keep, outDuration } = keepFromCuts(next.cuts, info.duration);
+  const plan = {
+    phrases: [], words: next.words, fillers: next.fillers, cuts: next.cuts, keep, outDuration,
+    zoomEvents: [], wordCardEvents: [],
+  };
+  const stats = await renderVideo({
+    dir, input, info, plan, music, brollEvents: [], signal,
+    outputFile: 'raw.mp4', voiceFile: 'voice_raw.wav',
+    onProgress: (p) => setStatus('renderizando', 0.02 + 0.98 * p),
+  });
+  return { ...stats, cuts: next.cuts.length };
 }
 
 /** Recalcula cortes de un proyecto existente sin perder palabras quitadas/recuperadas ni ajustes manuales. */

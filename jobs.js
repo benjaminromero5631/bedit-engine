@@ -3,6 +3,7 @@ import fssync from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { processJob, rerenderJob, renderRawVersion } from './pipeline.js';
+import { concatClips } from './media.js';
 
 export const DATA = process.env.DATA_DIR || '/data';
 export const JOBS = path.join(DATA, 'jobs');
@@ -212,6 +213,15 @@ async function pump() {
       if (controller.signal.aborted) throw Object.assign(new Error('Proceso cancelado'), { name: 'AbortError' });
       setStatus('analizando', 0.01);
       const input = path.join(dir, job.input);
+      if (job.kind === 'join') {
+        // "Unir clips en un video nuevo": juntar los clips también pasa por esta misma cola
+        // (un trabajo a la vez), para no competir por CPU con otro video que se esté
+        // uniendo o procesando al mismo tiempo. Después de unirlos sigue como un video
+        // normal de Talking Head (cae en el "else" de más abajo).
+        setStatus('uniendo clips', 0.01);
+        await concatClips(job.joinClips.map((rel) => path.join(dir, rel)), input);
+        await fs.rm(path.join(dir, 'clips'), { recursive: true, force: true });
+      }
       const music = job.options.music === false ? null : (await musicByName(job.options.musicName)) || (await pickMusic());
       let stats;
       if (job.kind === 'rerender') {

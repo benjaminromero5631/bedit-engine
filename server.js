@@ -1,7 +1,7 @@
 import { keepFromCuts, frameDb } from './core/cuts.js';
 import { editJob, strengthenJobCuts } from './pipeline.js';
 import { applyMusicOnly, quantizeKeep } from './render.js';
-import { probe, run, concatClips } from './media.js';
+import { probe, run } from './media.js';
 import { REVIEW_HTML } from './review.js';
 import { PHRASE_BROLL_HTML } from './phraseBrollReview.js';
 import { COLLAGE_IMAGES_HTML } from './collageImagesReview.js';
@@ -567,7 +567,11 @@ const server = http.createServer(async (req, res) => {
     if (p === '/jobs/multi' && req.method === 'POST') {
       // Une varios clips de una misma toma (subidos directo, no por Drive) en un solo video
       // de Talking Head: se pegan en el orden recibido, sin nada entre medio, y de ahí en
-      // adelante es un job normal (igual que subir un solo video ya completo).
+      // adelante es un job normal (igual que subir un solo video ya completo). El pegado en
+      // sí (concatClips) se hace DENTRO de la cola de jobs.js (job.kind 'join'), no acá en el
+      // momento de la subida — así, si subes un segundo conjunto de clips mientras el primero
+      // todavía se está uniendo/procesando, no compiten los dos a la vez por la CPU: el
+      // segundo espera su turno en la misma cola, igual que cualquier otro video.
       const { job, dir } = await createJob({ ext: '.mov' });
       const clipsDir = path.join(dir, 'clips');
       try {
@@ -580,10 +584,9 @@ const server = http.createServer(async (req, res) => {
         if (fields.meta) { try { meta = JSON.parse(fields.meta); } catch { meta = fields.meta; } }
         const format = fields.format || 'talking-head';
         if (format === 'talking-head' && options.wordCard === undefined) options.wordCard = await pickWordCardDefault();
-        await concatClips(files.map((f) => f.path), path.join(dir, job.input));
-        await fsp.rm(clipsDir, { recursive: true, force: true });
-        await updateJob(job.id, { options, meta, callbackUrl: fields.callbackUrl || null, name: safeName(fields.name || files[0].filename), format });
-        await enqueue(job.id);
+        const joinClips = files.map((f) => path.relative(dir, f.path));
+        await updateJob(job.id, { options, meta, callbackUrl: fields.callbackUrl || null, name: safeName(fields.name || files[0].filename), format, joinClips });
+        await enqueue(job.id, 'join');
         return send(res, 202, { id: job.id, status: 'en cola' });
       } catch (e) {
         await fsp.rm(dir, { recursive: true, force: true });

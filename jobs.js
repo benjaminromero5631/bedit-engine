@@ -175,8 +175,9 @@ export async function push(job) {
   await notifyPhone({ title: ok ? 'Video listo para revisar' : 'Fallo un video', body, tags: ok ? 'white_check_mark' : 'warning' });
 }
 
-/** Cuenta videos aprobados y sin publicar (Talking Head + Frase/B-roll), para el recordatorio periódico. */
-export async function countPendingApprovals(listPhraseDrafts) {
+/** Cuenta videos aprobados y sin publicar (Talking Head + Frase/B-roll + lo que agregue
+ * `extraCount`, p.ej. clips de Conversación), para el recordatorio periódico. */
+export async function countPendingApprovals(listPhraseDrafts, extraCount) {
   let count = 0;
   for (const id of await fs.readdir(JOBS)) {
     const job = await readJob(id);
@@ -187,6 +188,7 @@ export async function countPendingApprovals(listPhraseDrafts) {
       if (d.approved && !d.published) count++;
     }
   }
+  if (extraCount) count += await extraCount();
   return count;
 }
 

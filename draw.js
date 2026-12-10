@@ -218,10 +218,14 @@ export function drawOverlay(c, W, H, t, phrases) {
   if (dest >= 0 && !ps[dest].keepBase) baseCands = [];
   const bi = latest(baseCands);
   let drew = false;
-  if (bi >= 0) {
+  if (bi >= 0 && ps[bi].fill !== null) {
+    // `fill`: ausente = color de siempre (PRESET.subtitle.fill); un color = lo usa en vez del
+    // de siempre; `null` explícito = no dibuja nada (lo usa Conversación cuando se pisan las
+    // dos personas y no hay subtítulo para ese tramo). Los demás formatos nunca setean `fill`.
     const p = ps[bi];
     const pos = p.kind === 'dest' ? p.posBase : p.pos;
-    drawSubtitle(c, W, H, plainText(p.text), PRESET.subtitle, pos); drew = true;
+    const style = p.fill ? { ...PRESET.subtitle, fill: p.fill } : PRESET.subtitle;
+    drawSubtitle(c, W, H, plainText(p.text), style, pos); drew = true;
   }
   for (const i of apoyos) { drawSubtitle(c, W, H, plainText(ps[i].text), PRESET.support, ps[i].pos); drew = true; }
   if (dest >= 0) { const p = ps[dest]; drawHighlight(c, W, H, splitHighlight(p.text), t - p.start, p.pos); drew = true; }

@@ -25,6 +25,11 @@ export const CUT_PRESETS = {
   suave:  { ...CUT_CFG, aboveFloorDb: 8,  padLead: 0.14, padTail: 0.22, closeGap: 0.4 },
   normal: { ...CUT_CFG },
   fuerte: { ...CUT_CFG, aboveFloorDb: 16, thrMaxDb: -30, closeGap: 0.07, wordPadBefore: 0.015, wordPadAfter: 0.025, speechGuardBefore: 0.04, speechGuardAfter: 0.04, padLead: 0.015, padTail: 0.025, minCut: 0.05, requireWords: true },
+  // Formato "Conversación": dos personas hablando, se deja bastante más aire entre frases
+  // (~0,4-0,5s en total, sumando el padTail del tramo anterior y el padLead del siguiente)
+  // y se acerca menos al borde del silencio (closeGap más grande) para no mordisquear
+  // pausas naturales de una conversación en vivo.
+  conversacion: { ...CUT_CFG, padLead: 0.22, padTail: 0.28, closeGap: 0.5 },
 };
 
 export function frameDb(audio, sr, hop) {

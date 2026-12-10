@@ -98,7 +98,7 @@ button.dng{color:var(--usr)}
 .mtrk .x{color:var(--mut);cursor:pointer}
 .mtrk .x:hover{color:var(--usr)}
 </style></head><body>
-<header><h1>B Edit · Revisión</h1><button id="phraseMode">Frase + B-roll</button><button id="collageMode">Talking head + collage</button><button id="refresh">Actualizar</button></header>
+<header><h1>B Edit · Revisión</h1><button id="phraseMode">Frase + B-roll</button><button id="collageMode">Talking head + collage</button><button id="conversacionMode">Conversación</button><button id="refresh">Actualizar</button></header>
 <main id="app"></main>
 <script>
 var TOKEN = '';
@@ -761,6 +761,7 @@ function apply() {
 }
 document.getElementById('phraseMode').onclick = function () { window.location.href = '/phrase-broll'; };
 document.getElementById('collageMode').onclick = function () { window.location.href = '/collage'; };
+document.getElementById('conversacionMode').onclick = function () { window.location.href = '/conversacion'; };
 document.getElementById('refresh').onclick = function () { cur ? openJob(cur) : showList(); };
 showList();
 </script></body></html>`;

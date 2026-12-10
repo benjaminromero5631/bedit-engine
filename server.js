@@ -6,6 +6,7 @@ import { REVIEW_HTML } from './review.js';
 import { PHRASE_BROLL_HTML } from './phraseBrollReview.js';
 import { COLLAGE_IMAGES_HTML } from './collageImagesReview.js';
 import { COLLAGE_HTML } from './collageReview.js';
+import { CONVERSACION_HTML } from './conversacionReview.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -18,6 +19,7 @@ import { addBroll, brollFile, deleteBroll, listBroll, suggestBroll } from './bro
 import { initPhraseBroll, listPhraseClips, phraseClipFile, addPhraseClip, phraseFileDigest, updatePhraseClipTags, updatePhraseClipTagsBatch, deletePhraseClip, createPhraseDraft, listPhraseDrafts, getPhraseDraft, phraseDraftBaseFile, editPhraseDraft, editQueuedPhrase, applyPhraseDraftMusic, applyPhraseDraftTypography, regeneratePhraseDraft, setPhraseDraftState, removePhraseDraft, phraseDraftFile } from './phraseBroll.js';
 import { initCollageImages, listCollageImages, collageImageFile, addCollageImage, updateCollageImageTags, updateCollageImageTagsBatch, deleteCollageImage } from './collageImages.js';
 import { initCollage, listCollageDrafts, getCollageDraft, collageDraftFile, createCollageDraft, editCollageDraft, regenerateCollageDraft, recutCollageDraft, applyCollageDraftMusic, setCollageDraftState, removeCollageDraft, sendCollageDraftToTalkingHead } from './collage.js';
+import { initConversacion, listConversacionSources, getConversacionSource, conversacionCleanFile, conversacionClipFile, createConversacionSource, addConversacionClip, updateConversacionClip, removeConversacionClip, swapConversacionSpeakerColors, setConversacionPhraseSpeaker, startConversacionClipsRender, setConversacionClipState, removeConversacionSource, countConversacionPendingApprovals } from './conversacion.js';
 
 const TOKEN = process.env.BEDIT_TOKEN;
 if (!TOKEN || TOKEN.length < 16) { console.error('Falta BEDIT_TOKEN (mínimo 16 caracteres)'); process.exit(1); }
@@ -25,6 +27,7 @@ const PORT = Number(process.env.PORT || 8080);
 const PHRASE_BROLL_ROOT = path.join(process.env.DATA_DIR || '/data', 'phrase-broll');
 const COLLAGE_IMAGES_ROOT = path.join(process.env.DATA_DIR || '/data', 'collage-images');
 const COLLAGE_ROOT = path.join(process.env.DATA_DIR || '/data', 'collage');
+const CONVERSACION_ROOT = path.join(process.env.DATA_DIR || '/data', 'conversacion');
 const APP_DIR = path.dirname(fileURLToPath(import.meta.url));
 const FONT_DIR = fs.existsSync(path.join(APP_DIR, '../fonts')) ? path.join(APP_DIR, '../fonts') : APP_DIR;
 
@@ -131,6 +134,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/phrase-broll' && req.method === 'GET') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(PHRASE_BROLL_HTML); }
     if (p === '/collage-images' && req.method === 'GET') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(COLLAGE_IMAGES_HTML); }
     if (p === '/collage' && req.method === 'GET') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(COLLAGE_HTML); }
+    if (p === '/conversacion' && req.method === 'GET') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(CONVERSACION_HTML); }
     if (!authed(req)) return send(res, 401, { error: 'No autorizado' });
 
     // ── Frase + B-roll: biblioteca, borradores y render propios, aislados de /jobs y /broll ──
@@ -346,6 +350,77 @@ const server = http.createServer(async (req, res) => {
       }
       if (!sub && req.method === 'DELETE') {
         try { const removed = await removeCollageDraft(draftId); return send(res, removed ? 200 : 404, removed ? { ok: true } : { error: 'No existe ese borrador' }); }
+        catch (e) { return send(res, 409, { error: e.message }); }
+      }
+    }
+
+    // ── Formato "Conversación": subida directa, video limpio, clips marcados y su render; aislado de Talking Head y de Collage ──
+    if (p === '/conversacion/sources' && req.method === 'GET') return send(res, 200, { sources: await listConversacionSources() });
+    if (p === '/conversacion/sources' && req.method === 'POST') {
+      const temp = path.join(CONVERSACION_ROOT, `.upload-${crypto.randomBytes(6).toString('hex')}`);
+      try {
+        const uploaded = await receiveFile(req, temp, 'file', 20e9);
+        const sourceName = uploaded.filename || '';
+        const extMatch = /\.(mp4|mov|m4v)$/i.exec(sourceName);
+        if (!extMatch) throw new Error('Sube un video MP4 o MOV');
+        const source = await createConversacionSource({ filename: temp, ext: extMatch[1].toLowerCase(), title: uploaded.fields.title });
+        return send(res, 202, { id: source.id, status: source.status });
+      } catch (e) {
+        await fsp.rm(temp, { force: true });
+        return send(res, 400, { error: e.message });
+      }
+    }
+    let conversacionMatch = p.match(/^\/conversacion\/sources\/([a-f0-9]{16})(?:\/(clean|clips|swap-colors|phrases|render-clips))?(?:\/([a-f0-9]{16}|\d+))?(?:\/(result|state|speaker))?$/);
+    if (conversacionMatch) {
+      const [, id, sub, subId, subSub] = conversacionMatch;
+      if (!sub && req.method === 'GET') {
+        const source = await getConversacionSource(id);
+        return send(res, source ? 200 : 404, source ? source : { error: 'No existe esa fuente' });
+      }
+      if (!sub && req.method === 'DELETE') {
+        await removeConversacionSource(id);
+        return send(res, 200, { ok: true });
+      }
+      if (sub === 'clean' && req.method === 'GET') {
+        const file = await conversacionCleanFile(id);
+        if (!file) return send(res, 409, { error: 'El video limpio todavía no está listo' });
+        return streamFile(req, res, file, 'video/mp4', `conversacion-${id}-clean.mp4`, 'inline');
+      }
+      if (sub === 'clips' && !subId && req.method === 'POST') {
+        let body; try { body = JSON.parse((await readBody(req)).toString('utf8')); } catch { return send(res, 400, { error: 'Cuerpo no es JSON' }); }
+        try { return send(res, 201, await addConversacionClip(id, { s: Number(body.s), e: Number(body.e) })); }
+        catch (e) { return send(res, 400, { error: e.message }); }
+      }
+      if (sub === 'clips' && subId && !subSub && req.method === 'PATCH') {
+        let body; try { body = JSON.parse((await readBody(req)).toString('utf8')); } catch { return send(res, 400, { error: 'Cuerpo no es JSON' }); }
+        try { return send(res, 200, await updateConversacionClip(id, subId, { s: body.s != null ? Number(body.s) : undefined, e: body.e != null ? Number(body.e) : undefined })); }
+        catch (e) { return send(res, 400, { error: e.message }); }
+      }
+      if (sub === 'clips' && subId && !subSub && req.method === 'DELETE') {
+        try { return send(res, 200, await removeConversacionClip(id, subId)); }
+        catch (e) { return send(res, 400, { error: e.message }); }
+      }
+      if (sub === 'clips' && subId && subSub === 'result' && req.method === 'GET') {
+        const file = await conversacionClipFile(id, subId);
+        if (!file) return send(res, 409, { error: 'Este clip todavía no está listo' });
+        return streamFile(req, res, file, 'video/mp4', `conversacion-${id}-${subId}.mp4`, 'inline');
+      }
+      if (sub === 'clips' && subId && subSub === 'state' && req.method === 'POST') {
+        let body; try { body = JSON.parse((await readBody(req)).toString('utf8')); } catch { return send(res, 400, { error: 'Cuerpo no es JSON' }); }
+        try { return send(res, 200, await setConversacionClipState(id, subId, body.state)); }
+        catch (e) { return send(res, 409, { error: e.message }); }
+      }
+      if (sub === 'swap-colors' && req.method === 'POST') {
+        try { return send(res, 200, { speakerColors: await swapConversacionSpeakerColors(id) }); }
+        catch (e) { return send(res, 400, { error: e.message }); }
+      }
+      if (sub === 'phrases' && subId && subSub === 'speaker' && req.method === 'POST') {
+        let body; try { body = JSON.parse((await readBody(req)).toString('utf8')); } catch { return send(res, 400, { error: 'Cuerpo no es JSON' }); }
+        try { return send(res, 200, await setConversacionPhraseSpeaker(id, Number(subId), body.speaker)); }
+        catch (e) { return send(res, 400, { error: e.message }); }
+      }
+      if (sub === 'render-clips' && req.method === 'POST') {
+        try { return send(res, 202, await startConversacionClipsRender(id)); }
         catch (e) { return send(res, 409, { error: e.message }); }
       }
     }
@@ -798,7 +873,7 @@ async function checkPendingApprovals() {
   const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Santiago', hour: 'numeric', hour12: false }).format(new Date()));
   if (hour < 9 || hour > 21) return;
   try {
-    const count = await countPendingApprovals(listPhraseDrafts);
+    const count = await countPendingApprovals(listPhraseDrafts, countConversacionPendingApprovals);
     if (count > 0) {
       await notifyPhone({
         title: 'Videos esperando que los subas',
@@ -813,6 +888,7 @@ await initDirs();
 await initPhraseBroll();
 await initCollageImages();
 await initCollage();
+await initConversacion();
 await cleanup();
 setInterval(() => cleanup().catch(() => {}), 6 * 3600 * 1000);
 setInterval(() => checkPendingApprovals().catch(() => {}), 1 * 3600 * 1000);

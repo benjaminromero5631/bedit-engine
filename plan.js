@@ -12,8 +12,11 @@ export function mulberry32(a) {
   };
 }
 
-/** chunks: [{text, timestamp:[a,b]}] (una palabra por chunk). Devuelve {phrases, words, fillers}. */
-export function buildPhrases(chunks) {
+/** chunks: [{text, timestamp:[a,b]}] (una palabra por chunk). Devuelve {phrases, words, fillers}.
+ * `stripFillers` = false deja las muletillas como palabras normales (no se cortan ni se sacan
+ * del subtítulo); lo usa el formato Conversación, donde cortar una muletilla podría comerse
+ * el inicio de lo que dice la otra persona. Por defecto se comporta igual que siempre. */
+export function buildPhrases(chunks, { stripFillers = true } = {}) {
   const S = PRESET.subtitle;
   const words = [];
   const fillers = [];
@@ -24,7 +27,7 @@ export function buildPhrases(chunks) {
     if (!clean) continue;
     const a = c.timestamp?.[0] ?? 0;
     const b = c.timestamp?.[1] ?? a + 0.3;
-    if (PRESET.fillerRegex.test(clean)) { fillers.push({ start: a, end: Math.max(b, a + 0.05) }); continue; }
+    if (stripFillers && PRESET.fillerRegex.test(clean)) { fillers.push({ start: a, end: Math.max(b, a + 0.05) }); continue; }
     const confidence = Number.isFinite(c.confidence) ? c.confidence : null;
     words.push({ raw, clean, start: a, end: Math.max(b, a + 0.05), confidence });
   }
@@ -247,7 +250,7 @@ function subtractRanges(ranges, holes) {
   return out.filter((r) => r.e - r.s >= 1 / 60);
 }
 
-export function planFromWords({ audio16k, sr = 16000, words, fillers, duration, sensitivity = 'normal', seed = 1, manualCuts = [], wordCard = true }) {
+export function planFromWords({ audio16k, sr = 16000, words, fillers, duration, sensitivity = 'normal', seed = 1, manualCuts = [], wordCard = true, stripFillers = true }) {
   const cfg = CUT_PRESETS[sensitivity] || CUT_PRESETS.normal;
   const requested = words.filter((w) => !w.x);
   const cutOverlap = (w, c) => Math.min(w.end, c.e) - Math.max(w.start, c.s) >= 1 / 60;
@@ -263,16 +266,19 @@ export function planFromWords({ audio16k, sr = 16000, words, fillers, duration, 
   const cutWords = (w) => cuts.some((c) => cutOverlap(w, c));
   const active = candidates.filter((w) => w.k || !cutWords(w));
   const chunks = active.map((w) => ({ text: w.raw, timestamp: [w.start, w.end] }));
-  const { phrases } = buildPhrases(chunks);
+  const { phrases } = buildPhrases(chunks, { stripFillers });
   return replan({ phrases, words, fillers, cuts, duration, seed, wordCard });
 }
 
-/** Plan completo desde audio mono 16k + chunks de Whisper. */
-export function makePlan({ audio16k, sr = 16000, chunks, duration, sensitivity = 'normal', seed = 1, wordCard = true }) {
-  const { words, fillers } = buildPhrases(chunks);
-  detectRepeats(words).forEach((i) => { words[i].x = 'rep'; });
+/** Plan completo desde audio mono 16k + chunks de Whisper.
+ * `skipRepeats` = true no marca tomas repetidas para cortarlas automáticamente (lo usa
+ * Conversación: con dos personas hablando, detectar "repeticiones" podría terminar
+ * cortando a la otra persona en vez de una toma repetida real). */
+export function makePlan({ audio16k, sr = 16000, chunks, duration, sensitivity = 'normal', seed = 1, wordCard = true, stripFillers = true, skipRepeats = false }) {
+  const { words, fillers } = buildPhrases(chunks, { stripFillers });
+  if (!skipRepeats) detectRepeats(words).forEach((i) => { words[i].x = 'rep'; });
   markSuspects(words);
-  return planFromWords({ audio16k, sr, words, fillers, duration, sensitivity, seed, wordCard });
+  return planFromWords({ audio16k, sr, words, fillers, duration, sensitivity, seed, wordCard, stripFillers });
 }
 
 /** Re-plan tras revisar: removed = índices que Benjamin quiere fuera; edits = {índice: texto}; times = {índice: {start,end}} (mover palabra/subtítulo); manualCuts = [{s,e}] cortes libres que dibujó en la línea de tiempo. */

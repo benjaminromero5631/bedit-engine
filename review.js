@@ -104,7 +104,7 @@ button.dng{color:var(--usr)}
 var TOKEN = '';
 try { TOKEN = localStorage.getItem('bedit_token') || ''; } catch (e) {}
 var app = document.getElementById('app');
-var cur = null, removed = {}, restored = {}, edits = {}, times = {}, manualCuts = [], words = [], poll = null, rawPoll = null, dirty = false, tab = 'pendiente', mode = 'quitar', lastJobs = [], listNotice = '', brollClips = [], brollSuggestions = [], brollEvents = [], brollPreviewEvent = null;
+var cur = null, removed = {}, restored = {}, edits = {}, times = {}, manualCuts = [], words = [], poll = null, rawPoll = null, dirty = false, tab = 'pendiente', mode = 'quitar', lastJobs = [], listNotice = '', brollClips = [], brollSuggestions = [], brollEvents = [], brollPreviewEvent = null, multiFiles = [];
 var tlPxPerSec = 0, tlDur = 0, tlKeep = [];
 
 function api(path, opts) {
@@ -179,6 +179,11 @@ function drawList() {
   var names = { pendiente: 'Pendientes', aprobado: 'Listos', publicado: 'Publicados', eliminado: 'Eliminados' };
   var h = '';
   if (listNotice) { h += '<p class="msg">' + esc(listNotice) + '</p>'; listNotice = ''; }
+  h += '<div class="list-tools" style="margin-bottom:10px"><b>🎬 Unir clips en un video nuevo</b>' +
+    '<div class="legend">Si grabaste la misma toma en varios clips (cortaste y seguiste grabando), adjúntalos aquí en orden: se pegan uno después del otro, sin nada entre medio, y se procesan como un solo video de Talking Head.</div>' +
+    '<input type="file" id="multiFiles" accept="video/*" multiple style="display:none">' +
+    '<button id="multiPick">Elegir clips…</button> <button class="pri" id="multiSend" disabled>Enviar</button>' +
+    '<div id="multiList" class="legend"></div><span class="msg" id="multiStatus"></span></div>';
   h += '<div class="list-tools"><div class="tabs">';
   ['pendiente', 'aprobado', 'publicado', 'eliminado'].forEach(function (k) { h += '<button data-tab="' + k + '"' + (tab === k ? ' class="on"' : '') + '>' + names[k] + ' (' + counts[k] + ')</button>'; });
   h += '</div>';
@@ -233,6 +238,32 @@ function drawList() {
       listNotice = 'Historial limpiado: ' + result.removed + ' video(s) eliminados.' + (result.skipped ? ' ' + result.skipped + ' en procesamiento se conservaron por ahora.' : '');
       showList();
     }).catch(function (e) { listNotice = 'No se pudo limpiar el historial: ' + e.message; showList(); });
+  };
+  var mfInput = document.getElementById('multiFiles'), mfPick = document.getElementById('multiPick'), mfList = document.getElementById('multiList'), mfSend = document.getElementById('multiSend'), mfStatus = document.getElementById('multiStatus');
+  function renderMultiList() {
+    if (!multiFiles.length) { mfList.innerHTML = ''; mfSend.disabled = true; return; }
+    mfList.innerHTML = multiFiles.map(function (f, i) {
+      return '<div>' + (i + 1) + '. ' + esc(f.name) + ' <button type="button" data-rm="' + i + '">✕</button></div>';
+    }).join('');
+    mfSend.disabled = multiFiles.length < 2;
+    Array.prototype.forEach.call(mfList.querySelectorAll('[data-rm]'), function (btn) {
+      btn.onclick = function () { multiFiles.splice(+btn.getAttribute('data-rm'), 1); renderMultiList(); };
+    });
+  }
+  renderMultiList();
+  mfPick.onclick = function () { mfInput.click(); };
+  mfInput.onchange = function () { multiFiles = Array.prototype.slice.call(mfInput.files); renderMultiList(); };
+  mfSend.onclick = function () {
+    if (!confirm('Se van a unir ' + multiFiles.length + ' clips en ese orden, pegados sin nada entre medio, y se van a procesar como un solo video de Talking Head. ¿Continuar?')) return;
+    mfSend.disabled = true; mfPick.disabled = true; mfStatus.textContent = 'Subiendo y procesando…';
+    var fd = new FormData();
+    multiFiles.forEach(function (f) { fd.append('files', f, f.name); });
+    api('/jobs/multi', { method: 'POST', body: fd }).then(function () {
+      multiFiles = []; tab = 'pendiente'; listNotice = 'Clips unidos y en cola para procesar.'; showList();
+    }).catch(function (e) {
+      mfStatus.textContent = ''; mfSend.disabled = false; mfPick.disabled = false;
+      alert('No se pudo subir: ' + e.message);
+    });
   };
   var recut = document.getElementById('recutPending');
   if (recut) recut.onclick = function () {

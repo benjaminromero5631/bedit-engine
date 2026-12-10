@@ -74,6 +74,34 @@ export async function measureLoudnorm(file, pre = '') {
   return JSON.parse(m[0]);
 }
 
+/** Une varios clips (en el orden dado) en un solo video, sin nada entre medio: un clip
+ * termina y el siguiente empieza al toque. Re-codifica todo a una resolución/fps/formato
+ * de audio comunes para que no falle si los clips difieren un poco (rotación, fps, etc.). */
+export async function concatClips(files, outPath) {
+  if (files.length < 2) throw new Error('Se necesitan al menos 2 clips para unir');
+  const infos = await Promise.all(files.map((f) => probe(f)));
+  const W = Math.max(...infos.map((i) => i.width));
+  const H = Math.max(...infos.map((i) => i.height));
+  const FPS = 30;
+  const args = ['-y', '-v', 'error', '-nostats'];
+  files.forEach((f) => args.push('-i', f));
+  const parts = [];
+  const pairs = [];
+  infos.forEach((info, i) => {
+    parts.push(`[${i}:v]scale=w='min(iw,${W})':h='min(ih,${H})':force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${FPS},format=yuv420p[v${i}]`);
+    if (info.hasAudio) parts.push(`[${i}:a]aresample=48000,aformat=channel_layouts=stereo[a${i}]`);
+    else parts.push(`anullsrc=r=48000:cl=stereo,atrim=0:${info.duration.toFixed(3)}[a${i}]`);
+    pairs.push(`[v${i}][a${i}]`);
+  });
+  parts.push(`${pairs.join('')}concat=n=${files.length}:v=1:a=1[vout][aout]`);
+  args.push(
+    '-filter_complex', parts.join(';'), '-map', '[vout]', '-map', '[aout]',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p',
+    '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart', outPath,
+  );
+  await run('ffmpeg', args);
+}
+
 export async function integratedLufs(file) {
   const { stderr } = await run('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-vn', '-af', 'ebur128=peak=true', '-f', 'null', '-']);
   const i = stderr.lastIndexOf('Integrated loudness');

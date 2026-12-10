@@ -1,7 +1,7 @@
 import { keepFromCuts, frameDb } from './core/cuts.js';
 import { editJob, strengthenJobCuts } from './pipeline.js';
 import { applyMusicOnly, quantizeKeep } from './render.js';
-import { probe, run } from './media.js';
+import { probe, run, concatClips } from './media.js';
 import { REVIEW_HTML } from './review.js';
 import { PHRASE_BROLL_HTML } from './phraseBrollReview.js';
 import { COLLAGE_IMAGES_HTML } from './collageImagesReview.js';
@@ -60,6 +60,37 @@ function receiveFile(req, target, field, maxFileSize = 3e9) {
     bb.on('close', async () => {
       try { await pending; if (!pending) throw new Error(`Falta el archivo (campo "${field}")`); if (tooBig) throw new Error('Archivo demasiado grande'); resolve({ fields, filename }); }
       catch (e) { reject(e); }
+    });
+    bb.on('error', reject);
+    req.pipe(bb);
+  });
+}
+
+/** Recibe varios archivos bajo el mismo campo (para unir clips de una misma toma en un video). */
+function receiveFiles(req, dir, field, maxFileSize = 500 * 1024 * 1024, maxFiles = 8) {
+  return new Promise((resolve, reject) => {
+    const bb = Busboy({ headers: req.headers, limits: { fileSize: maxFileSize, files: maxFiles } });
+    const fields = {}; const pendings = []; let tooBig = false; let tooMany = false; let i = 0;
+    bb.on('field', (k, v) => { fields[k] = v; });
+    bb.on('filesLimit', () => { tooMany = true; });
+    bb.on('file', (name, stream, info) => {
+      if (name !== field) { stream.resume(); return; }
+      const idx = i++;
+      const ext = path.extname(info.filename || '') || '.mov';
+      const target = path.join(dir, `clip_${String(idx).padStart(2, '0')}${ext}`);
+      const ws = fs.createWriteStream(target);
+      stream.on('limit', () => { tooBig = true; });
+      stream.pipe(ws);
+      pendings.push(new Promise((res2, rej2) => { ws.on('finish', () => res2({ path: target, filename: info.filename })); ws.on('error', rej2); }));
+    });
+    bb.on('close', async () => {
+      try {
+        const files = await Promise.all(pendings);
+        if (tooMany) throw new Error(`Puedes unir como máximo ${maxFiles} clips por video`);
+        if (!files.length) throw new Error(`Faltan los archivos (campo "${field}")`);
+        if (tooBig) throw new Error('Algún clip es demasiado grande');
+        resolve({ fields, files });
+      } catch (e) { reject(e); }
     });
     bb.on('error', reject);
     req.pipe(bb);
@@ -453,6 +484,32 @@ const server = http.createServer(async (req, res) => {
         });
         push({ id: job.id, name, status: 'listo' }).catch(() => {});
         return send(res, 201, { id: job.id, status: 'listo' });
+      } catch (e) {
+        await fsp.rm(dir, { recursive: true, force: true });
+        return send(res, 400, { error: e.message });
+      }
+    }
+    if (p === '/jobs/multi' && req.method === 'POST') {
+      // Une varios clips de una misma toma (subidos directo, no por Drive) en un solo video
+      // de Talking Head: se pegan en el orden recibido, sin nada entre medio, y de ahí en
+      // adelante es un job normal (igual que subir un solo video ya completo).
+      const { job, dir } = await createJob({ ext: '.mov' });
+      const clipsDir = path.join(dir, 'clips');
+      try {
+        await fsp.mkdir(clipsDir, { recursive: true });
+        const { fields, files } = await receiveFiles(req, clipsDir, 'files');
+        if (files.length < 2) throw new Error('Adjunta al menos 2 clips para unir');
+        let options = {};
+        try { options = fields.options ? JSON.parse(fields.options) : {}; } catch { throw new Error('"options" no es JSON válido'); }
+        let meta = null;
+        if (fields.meta) { try { meta = JSON.parse(fields.meta); } catch { meta = fields.meta; } }
+        const format = fields.format || 'talking-head';
+        if (format === 'talking-head' && options.wordCard === undefined) options.wordCard = await pickWordCardDefault();
+        await concatClips(files.map((f) => f.path), path.join(dir, job.input));
+        await fsp.rm(clipsDir, { recursive: true, force: true });
+        await updateJob(job.id, { options, meta, callbackUrl: fields.callbackUrl || null, name: safeName(fields.name || files[0].filename), format });
+        await enqueue(job.id);
+        return send(res, 202, { id: job.id, status: 'en cola' });
       } catch (e) {
         await fsp.rm(dir, { recursive: true, force: true });
         return send(res, 400, { error: e.message });

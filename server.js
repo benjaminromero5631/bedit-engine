@@ -572,6 +572,8 @@ const server = http.createServer(async (req, res) => {
       // momento de la subida — así, si subes un segundo conjunto de clips mientras el primero
       // todavía se está uniendo/procesando, no compiten los dos a la vez por la CPU: el
       // segundo espera su turno en la misma cola, igual que cualquier otro video.
+      // Todo lo que entra por acá (subida directa, no por Drive) se procesa siempre crudo
+      // (jobs.js lo detecta por job.kind === 'join'), así que no sortea tarjeta de palabra.
       const { job, dir } = await createJob({ ext: '.mov' });
       const clipsDir = path.join(dir, 'clips');
       try {
@@ -583,7 +585,6 @@ const server = http.createServer(async (req, res) => {
         let meta = null;
         if (fields.meta) { try { meta = JSON.parse(fields.meta); } catch { meta = fields.meta; } }
         const format = fields.format || 'talking-head';
-        if (format === 'talking-head' && options.wordCard === undefined) options.wordCard = await pickWordCardDefault();
         const joinClips = files.map((f) => path.relative(dir, f.path));
         await updateJob(job.id, { options, meta, callbackUrl: fields.callbackUrl || null, name: safeName(fields.name || files[0].filename), format, joinClips });
         await enqueue(job.id, 'join');

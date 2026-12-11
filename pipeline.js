@@ -69,6 +69,34 @@ export async function editJob({ dir, project, removed, restored = new Set(), edi
   return { ...project, options: { ...project.options, sensitivity }, words: plan.words, phrases: plan.phrases, cuts: plan.cuts, zoomEvents: plan.zoomEvents, wordCardEvents: plan.wordCardEvents, manualCuts: plan.manualCuts, brollEvents };
 }
 
+/** Edición "cruda": solo cortes de silencio (perfil fuerte), sin subtítulos, sin tarjeta de
+ * palabra, sin zoom y sin B-roll. Es el procesamiento por defecto para videos subidos directo
+ * al sistema (no por Drive): a diferencia de renderRawVersion (que genera un raw.mp4 aparte
+ * sobre un proyecto YA procesado), acá el resultado crudo ES el final.mp4 del job, así que
+ * sigue el camino normal (se guarda, se avisa por ntfy y se empuja a Drive como cualquier
+ * video listo). project.json guarda words/fillers/cuts reales (editables desde /review, igual
+ * que un video normal), pero sin phrases/zoomEvents/wordCardEvents, para que el video no
+ * tenga nada dibujado encima. */
+export async function processJobRaw({ dir, input, options = {}, music, setStatus, signal }) {
+  const info = await probe(input);
+  if (info.duration > 125) throw new Error('El video dura más de 2 minutos');
+  setStatus('analizando', 0.02);
+  const wav = path.join(dir, 'audio16k.wav');
+  const audio = await extractAudio16k(input, info, wav);
+  setStatus('transcribiendo', 0.05);
+  const chunks = await transcribe(wav, dir, options.transcript);
+  const plan = makePlan({ audio16k: audio, chunks, duration: info.duration, sensitivity: options.sensitivity || 'fuerte', seed: options.seed || 1, wordCard: false });
+  const project = {
+    version: 1, info, options: { ...options, wordCard: false }, createdAt: new Date().toISOString(),
+    words: plan.words, fillers: plan.fillers, phrases: [], cuts: plan.cuts, zoomEvents: [], wordCardEvents: [], seed: plan.seed, brollEvents: [],
+  };
+  await fs.writeFile(path.join(dir, 'project.json'), JSON.stringify(project, (k, v) => (typeof v === 'number' ? round(v) : v), 1));
+  setStatus('renderizando', 0.1);
+  const rawPlan = { ...plan, phrases: [], zoomEvents: [], wordCardEvents: [] };
+  const stats = await renderVideo({ dir, input, info, plan: rawPlan, music, signal, onProgress: (p) => setStatus('renderizando', 0.1 + 0.9 * p) });
+  return { ...stats, phrases: 0, cuts: plan.cuts.length, zooms: 0, musicName: music?.name || null };
+}
+
 /** Genera una versión aparte totalmente cruda de un video de Talking Head: solo los cortes
  * (con el perfil más fuerte), sin subtítulos, sin tarjeta de palabra, sin zoom y sin B-roll.
  * No toca project.json ni final.mp4 de la versión editada normal; queda guardada aparte

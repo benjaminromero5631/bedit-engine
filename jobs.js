@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import fssync from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { processJob, rerenderJob, renderRawVersion } from './pipeline.js';
+import { processJob, processJobRaw, rerenderJob, renderRawVersion } from './pipeline.js';
 import { concatClips } from './media.js';
 
 export const DATA = process.env.DATA_DIR || '/data';
@@ -230,6 +230,11 @@ async function pump() {
       } else if (job.kind === 'raw') {
         const project = JSON.parse(await fs.readFile(path.join(dir, 'project.json'), 'utf8'));
         stats = await renderRawVersion({ dir, input, project, music, setStatus, signal: controller.signal });
+      } else if (job.kind === 'join') {
+        // Video subido directo al sistema (no por Drive, "Unir clips"): se procesa siempre
+        // crudo (solo cortes, sin subtítulos/tarjetas/zoom) y ese resultado es el final.mp4
+        // normal del job, así que sí se avisa y se empuja a Drive como cualquier video listo.
+        stats = await processJobRaw({ dir, input, options: job.options, music, setStatus, signal: controller.signal });
       } else {
         stats = await processJob({ dir, input, options: job.options, music, setStatus, signal: controller.signal });
       }

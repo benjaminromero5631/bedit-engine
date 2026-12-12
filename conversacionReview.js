@@ -113,6 +113,45 @@ function openSource(id){
   app.innerHTML='<p class="msg">Cargando…</p>';
   api('/conversacion/sources/'+id).then(renderSource).catch(handleError);
 }
+function clipsCardHtml(d){
+  var clips=d.clips||[];
+  var h='<b>Clips marcados</b>';
+  if(!clips.length) h+='<p class="muted">Todavía no marcas ningún clip.</p>';
+  else h+=clips.map(function(c){
+    var st=c.status==='listo'?'Listo':c.status==='error'?('Error: '+esc(c.error||'')):c.status==='renderizando'?'Renderizando…':c.status==='en_cola'?'En cola':'Sin renderizar';
+    var stateBtns=c.status!=='listo'?'':(c.published?'<button data-cstate="'+c.id+',pendiente">Quitar de publicados</button>':c.approved?'<button data-cstate="'+c.id+',publicado">✓ Marcar publicado</button><button data-cstate="'+c.id+',pendiente">Devolver a pendientes</button>':'<button data-cstate="'+c.id+',aprobado">✓ Aprobar</button>');
+    var dl=c.status==='listo'?'<a class="btn" href="/conversacion/sources/'+cur+'/clips/'+c.id+'/result?t='+encodeURIComponent(TOKEN)+'" download>⬇️ Descargar</a>':'';
+    return '<div class="clip-row"><span>'+fmt(c.s)+' → '+fmt(c.e)+' ('+c.duration.toFixed(1)+'s)</span>'+(c.warning?'<span class="tag" style="background:#facc15">supera 1:20</span>':'')+'<span class="muted">'+st+'</span>'+dl+stateBtns+'<button class="dng" data-rmclip="'+c.id+'">Quitar</button></div>';
+  }).join('');
+  h+='<div class="row" style="margin-top:10px"><button class="pri" id="renderClips" '+(clips.length?'':'disabled')+'>Editar clips</button><span class="muted">Procesa (o vuelve a procesar) todos los clips marcados: subtítulo coloreado por persona + zoom.</span></div>';
+  return h;
+}
+function bindClipsCard(d){
+  Array.prototype.forEach.call(app.querySelectorAll('[data-rmclip]'),function(btn){btn.onclick=function(){if(!confirm('¿Quitar este clip?'))return;api('/conversacion/sources/'+cur+'/clips/'+btn.getAttribute('data-rmclip'),{method:'DELETE'}).then(function(){openSource(cur)}).catch(function(e){alert(e.message)})}});
+  Array.prototype.forEach.call(app.querySelectorAll('[data-cstate]'),function(btn){btn.onclick=function(){var parts=btn.getAttribute('data-cstate').split(',');api('/conversacion/sources/'+cur+'/clips/'+parts[0]+'/state',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({state:parts[1]})}).then(function(){openSource(cur)}).catch(function(e){alert(e.message)})}});
+  var rc=document.getElementById('renderClips');
+  if(rc) rc.onclick=function(){
+    if(!confirm('Se van a procesar (o reprocesar) todos los clips marcados. ¿Continuar?'))return;
+    rc.disabled=true; rc.textContent='Procesando…';
+    api('/conversacion/sources/'+cur+'/render-clips',{method:'POST'}).then(function(){openSource(cur)}).catch(function(e){alert(e.message);rc.disabled=false;rc.textContent='Editar clips'});
+  };
+}
+// Mientras algún clip está en cola/renderizando, en vez de recargar TODA la vista
+// (video, scroll, lista de frases) cada 3s como antes -algo que se sentía como un
+// F5 constante-, solo se vuelve a pedir la fuente y se reemplaza nada más que la
+// tarjeta de "Clips marcados", dejando el video y el resto intactos.
+function pollClipsOnly(d){
+  clearInterval(poll);
+  poll=setInterval(function(){
+    api('/conversacion/sources/'+cur).then(function(n){
+      var card=document.getElementById('clipsCard');
+      if(!card) return; // ya no estamos viendo esta fuente
+      card.innerHTML=clipsCardHtml(n);
+      bindClipsCard(n);
+      if(!(n.clips||[]).some(function(c){return c.status==='en_cola'||c.status==='renderizando'})) clearInterval(poll);
+    }).catch(function(){/* un fallo puntual de red no debe tirar abajo la vista */});
+  },3000);
+}
 function renderSource(d){
   var busy=['analizando','transcribiendo','renderizando'].indexOf(d.status)>=0;
   var h='<div class="row" style="margin-bottom:10px"><button id="back">← Videos</button><b>'+esc(d.title||cur)+'</b></div>';
@@ -127,16 +166,7 @@ function renderSource(d){
   h+='<video class="player" id="player" controls playsinline src="/conversacion/sources/'+cur+'/clean?t='+encodeURIComponent(TOKEN)+'"></video>';
   h+='<div class="row" style="margin-top:8px"><button id="markStart">Inicio</button><button id="markEnd">Fin</button><span class="muted" id="markInfo">'+(markStart!=null?('Inicio marcado en '+fmt(markStart)+'. Ahora marca el Fin.'):'Reproduce el video y marca el Inicio y el Fin de cada clip.')+'</span></div>';
   h+='<div class="row" style="margin-top:10px"><button id="swapColors">Intercambiar colores</button><span class="muted">A = <span class="tag" style="background:'+colors.a+'">persona 1</span> · B = <span class="tag" style="background:'+colors.b+'">persona 2</span></span></div>';
-  h+='<div class="card"><b>Clips marcados</b>';
-  var clips=d.clips||[];
-  if(!clips.length) h+='<p class="muted">Todavía no marcas ningún clip.</p>';
-  else h+=clips.map(function(c){
-    var st=c.status==='listo'?'Listo':c.status==='error'?('Error: '+esc(c.error||'')):c.status==='renderizando'?'Renderizando…':c.status==='en_cola'?'En cola':'Sin renderizar';
-    var stateBtns=c.status!=='listo'?'':(c.published?'<button data-cstate="'+c.id+',pendiente">Quitar de publicados</button>':c.approved?'<button data-cstate="'+c.id+',publicado">✓ Marcar publicado</button><button data-cstate="'+c.id+',pendiente">Devolver a pendientes</button>':'<button data-cstate="'+c.id+',aprobado">✓ Aprobar</button>');
-    var dl=c.status==='listo'?'<a class="btn" href="/conversacion/sources/'+cur+'/clips/'+c.id+'/result?t='+encodeURIComponent(TOKEN)+'" download>⬇️ Descargar</a>':'';
-    return '<div class="clip-row"><span>'+fmt(c.s)+' → '+fmt(c.e)+' ('+c.duration.toFixed(1)+'s)</span>'+(c.warning?'<span class="tag" style="background:#facc15">supera 1:20</span>':'')+'<span class="muted">'+st+'</span>'+dl+stateBtns+'<button class="dng" data-rmclip="'+c.id+'">Quitar</button></div>';
-  }).join('');
-  h+='<div class="row" style="margin-top:10px"><button class="pri" id="renderClips" '+(clips.length?'':'disabled')+'>Editar clips</button><span class="muted">Procesa (o vuelve a procesar) todos los clips marcados: subtítulo coloreado por persona + zoom.</span></div></div>';
+  h+='<div class="card" id="clipsCard">'+clipsCardHtml(d)+'</div>';
   h+='<div class="card"><b>Quién habla</b><p class="muted">Toca una frase para cambiar a quién pertenece (persona 1 → persona 2 → sin subtítulo → persona 1…). Útil para corregir y para marcar los tramos donde se pisan, que quedan sin subtítulo.</p><div class="phrase-list" id="phraseList">'+
     (d.phrases||[]).map(function(p){
       var label=p.speaker==='a'?'1':p.speaker==='b'?'2':'—';
@@ -154,14 +184,7 @@ function renderSource(d){
     api('/conversacion/sources/'+cur+'/clips',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({s:s,e:e})}).then(function(){openSource(cur)}).catch(function(err){alert(err.message)});
   };
   document.getElementById('swapColors').onclick=function(){api('/conversacion/sources/'+cur+'/swap-colors',{method:'POST'}).then(function(){openSource(cur)}).catch(function(e){alert(e.message)})};
-  Array.prototype.forEach.call(app.querySelectorAll('[data-rmclip]'),function(btn){btn.onclick=function(){if(!confirm('¿Quitar este clip?'))return;api('/conversacion/sources/'+cur+'/clips/'+btn.getAttribute('data-rmclip'),{method:'DELETE'}).then(function(){openSource(cur)}).catch(function(e){alert(e.message)})}});
-  Array.prototype.forEach.call(app.querySelectorAll('[data-cstate]'),function(btn){btn.onclick=function(){var parts=btn.getAttribute('data-cstate').split(',');api('/conversacion/sources/'+cur+'/clips/'+parts[0]+'/state',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({state:parts[1]})}).then(function(){openSource(cur)}).catch(function(e){alert(e.message)})}});
-  var rc=document.getElementById('renderClips');
-  if(rc) rc.onclick=function(){
-    if(!confirm('Se van a procesar (o reprocesar) todos los clips marcados. ¿Continuar?'))return;
-    rc.disabled=true; rc.textContent='Procesando…';
-    api('/conversacion/sources/'+cur+'/render-clips',{method:'POST'}).then(function(){openSource(cur)}).catch(function(e){alert(e.message);rc.disabled=false;rc.textContent='Editar clips'});
-  };
+  bindClipsCard(d);
   Array.prototype.forEach.call(app.querySelectorAll('[data-phrase]'),function(row){
     row.onclick=function(){
       var i=Number(row.getAttribute('data-phrase'));
@@ -170,7 +193,7 @@ function renderSource(d){
       api('/conversacion/sources/'+cur+'/phrases/'+i+'/speaker',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({speaker:next})}).then(function(){openSource(cur)}).catch(function(e){alert(e.message)});
     };
   });
-  if((d.clips||[]).some(function(c){return c.status==='en_cola'||c.status==='renderizando'})) poll=setInterval(function(){openSource(cur)},3000);
+  if((d.clips||[]).some(function(c){return c.status==='en_cola'||c.status==='renderizando'})) pollClipsOnly(d);
 }
 document.getElementById('refresh').onclick=showList;
 showList();

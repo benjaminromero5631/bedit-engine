@@ -69,12 +69,40 @@ function renderList(sources){
   pick.onclick=function(){file.click()};
   file.onchange=function(){name.textContent=file.files[0]?file.files[0].name:'';send.disabled=!file.files[0]};
   send.onclick=function(){
+    // Sube el video EN PARTES (no todo de una vez): con archivos de varios GB, un solo
+    // request gigante choca con límites/timeouts del proxy delante de la app, y en celular
+    // cualquier corte de red tira todo el intento. Partiendo en pedazos chicos, cada uno es
+    // un request corto e independiente (con reintentos), así que un corte solo pierde el
+    // pedazo actual, no el video completo.
     var f=file.files[0]; if(!f) return;
-    send.disabled=true; pick.disabled=true; document.getElementById('upStatus').textContent='Subiendo…';
-    var fd=new FormData(); fd.append('file',f); fd.append('title',document.getElementById('upTitle').value||'');
-    api('/conversacion/sources',{method:'POST',body:fd}).then(function(){showList()}).catch(function(e){
-      document.getElementById('upStatus').textContent=''; send.disabled=false; pick.disabled=false; alert('No se pudo subir: '+e.message);
-    });
+    send.disabled=true; pick.disabled=true;
+    var status=document.getElementById('upStatus');
+    var title=document.getElementById('upTitle').value||'';
+    var CHUNK=20*1024*1024;
+    var total=Math.max(1,Math.ceil(f.size/CHUNK));
+    function withRetries(fn,tries){
+      tries=tries||4;
+      return fn().catch(function(e){
+        if(tries<=1) throw e;
+        return new Promise(function(r){setTimeout(r,1000)}).then(function(){return withRetries(fn,tries-1)});
+      });
+    }
+    function fail(e){ status.textContent=''; send.disabled=false; pick.disabled=false; alert('No se pudo subir: '+e.message); }
+    status.textContent='Iniciando subida…';
+    api('/conversacion/upload/init',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({filename:f.name,title:title})}).then(function(r){
+      var uploadId=r.uploadId, i=0;
+      function nextChunk(){
+        if(i>=total){
+          status.textContent='Juntando las partes y empezando a procesar…';
+          return api('/conversacion/upload/'+uploadId+'/finish',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({totalChunks:total})}).then(function(){showList()});
+        }
+        status.textContent='Subiendo parte '+(i+1)+' de '+total+'…';
+        var start=i*CHUNK, blob=f.slice(start,Math.min(start+CHUNK,f.size));
+        return withRetries(function(){ return api('/conversacion/upload/'+uploadId+'/chunk/'+i,{method:'PUT',body:blob}); })
+          .then(function(){ i++; return nextChunk(); });
+      }
+      return nextChunk();
+    }).catch(fail);
   };
   Array.prototype.forEach.call(app.querySelectorAll('[data-open]'),function(el){el.onclick=function(){openSource(el.getAttribute('data-open'))}});
   if(sources.some(function(s){return ['analizando','transcribiendo','renderizando'].indexOf(s.status)>=0 || (s.clips||[]).some(function(c){return c.status==='en_cola'||c.status==='renderizando'})})) poll=setInterval(showList,4000);

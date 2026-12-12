@@ -100,6 +100,22 @@ function receiveFiles(req, dir, field, maxFileSize = 500 * 1024 * 1024, maxFiles
   });
 }
 
+/** Recibe el cuerpo crudo (sin multipart) de una parte de una subida en pedazos y lo escribe
+ * directo a disco (sin acumularlo en memoria). */
+function receiveRaw(req, target, max) {
+  return new Promise((resolve, reject) => {
+    const ws = fs.createWriteStream(target);
+    let n = 0, tooBig = false, settled = false;
+    const fail = (e) => { if (settled) return; settled = true; ws.destroy(); reject(e); };
+    req.on('data', (d) => { n += d.length; if (n > max) { tooBig = true; fail(new Error('Esa parte es demasiado grande')); req.destroy(); } });
+    req.on('aborted', () => fail(new Error('Subida interrumpida')));
+    req.on('error', fail);
+    ws.on('error', fail);
+    ws.on('finish', () => { if (!settled && !tooBig) { settled = true; resolve(); } });
+    req.pipe(ws);
+  });
+}
+
 function streamFile(req, res, file, type, name, disposition = 'attachment') {
   let st;
   try { st = fs.statSync(file); } catch { return send(res, 404, { error: 'No existe' }); }
@@ -355,6 +371,58 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ── Formato "Conversación": subida directa, video limpio, clips marcados y su render; aislado de Talking Head y de Collage ──
+    // Subida EN PARTES: el video de Conversación puede pesar varios GB (hasta 40 min), y una
+    // sola subida gigante en un solo request choca con límites/timeouts del proxy (Traefik)
+    // delante de la app, que no son ajustables desde Easypanel. El cliente la parte en pedazos
+    // chicos (ver conversacionReview.js) y acá se van guardando y, al final, se unen en un solo
+    // archivo antes de crear la fuente — cada pedazo es un request corto e independiente, así
+    // que una conexión que se corta a mitad de camino solo pierde ese pedazo, no todo el video.
+    const CONVERSACION_UPLOADS = path.join(CONVERSACION_ROOT, 'uploads');
+    if (p === '/conversacion/upload/init' && req.method === 'POST') {
+      try {
+        const body = JSON.parse((await readBody(req, 1e6)).toString('utf8') || '{}');
+        const extMatch = /\.(mp4|mov|m4v)$/i.exec(body.filename || '');
+        if (!extMatch) throw new Error('Sube un video MP4 o MOV');
+        const uploadId = crypto.randomBytes(8).toString('hex');
+        const dir = path.join(CONVERSACION_UPLOADS, uploadId);
+        await fsp.mkdir(dir, { recursive: true });
+        await fsp.writeFile(path.join(dir, 'meta.json'), JSON.stringify({ ext: extMatch[1].toLowerCase(), title: body.title || null }));
+        return send(res, 200, { uploadId });
+      } catch (e) { return send(res, 400, { error: e.message }); }
+    }
+    let chunkMatch = p.match(/^\/conversacion\/upload\/([a-f0-9]{16})\/chunk\/(\d+)$/);
+    if (chunkMatch && req.method === 'PUT') {
+      const dir = path.join(CONVERSACION_UPLOADS, chunkMatch[1]);
+      if (!fs.existsSync(dir)) return send(res, 404, { error: 'Subida no encontrada (¿expiró o se reinició el servidor?)' });
+      const part = path.join(dir, `part-${chunkMatch[2].padStart(8, '0')}`);
+      try { await receiveRaw(req, part, 60e6); return send(res, 200, { ok: true }); }
+      catch (e) { await fsp.rm(part, { force: true }); return send(res, 400, { error: e.message }); }
+    }
+    let finishMatch = p.match(/^\/conversacion\/upload\/([a-f0-9]{16})\/finish$/);
+    if (finishMatch && req.method === 'POST') {
+      const dir = path.join(CONVERSACION_UPLOADS, finishMatch[1]);
+      try {
+        const body = JSON.parse((await readBody(req, 1e6)).toString('utf8') || '{}');
+        const total = Number(body.totalChunks);
+        if (!Number.isInteger(total) || total < 1) throw new Error('Falta totalChunks');
+        const meta = JSON.parse(await fsp.readFile(path.join(dir, 'meta.json'), 'utf8'));
+        const temp = path.join(CONVERSACION_ROOT, `.upload-${crypto.randomBytes(6).toString('hex')}`);
+        const ws = fs.createWriteStream(temp);
+        for (let i = 0; i < total; i++) {
+          const partPath = path.join(dir, `part-${String(i).padStart(8, '0')}`);
+          await new Promise((resolve, reject) => {
+            const rs = fs.createReadStream(partPath);
+            rs.on('error', () => reject(new Error(`Falta la parte ${i + 1} de ${total} (reintenta la subida)`)));
+            rs.on('end', resolve);
+            rs.pipe(ws, { end: false });
+          });
+        }
+        await new Promise((resolve, reject) => { ws.on('error', reject); ws.end(resolve); });
+        await fsp.rm(dir, { recursive: true, force: true });
+        const source = await createConversacionSource({ filename: temp, ext: meta.ext, title: meta.title });
+        return send(res, 202, { id: source.id, status: source.status });
+      } catch (e) { return send(res, 400, { error: e.message }); }
+    }
     if (p === '/conversacion/sources' && req.method === 'GET') return send(res, 200, { sources: await listConversacionSources() });
     if (p === '/conversacion/sources' && req.method === 'POST') {
       const temp = path.join(CONVERSACION_ROOT, `.upload-${crypto.randomBytes(6).toString('hex')}`);

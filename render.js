@@ -45,14 +45,24 @@ function videoGraph(info, q, zooms, brollEvents = [], firstBrollInput = 4) {
   const base = Math.max(W / info.width, H / info.height);
   const W0 = info.width * base, H0 = info.height * base;
   const z = zoomExpr(zooms);
-  const sel = q.segs.map((s) => `between(n,${s.sf},${s.ef - 1})`).join('+');
+  const N = q.segs.length;
+  // Cortar con split+trim+concat (mismo patrón que ya usa buildVoice() para el
+  // audio) en vez de un único filtro select con un término between(n,a,b) por
+  // tramo: en videos largos con muchos cortes (ej. Conversación) esa expresión
+  // puede crecer a cientos/miles de términos y el parser de ffmpeg la rechaza
+  // ("ffmpeg falló (1)"). split+trim+concat no tiene ese límite.
+  const cutParts = [`[0:v]setpts=PTS-STARTPTS,fps=${FPS},${N > 1 ? `split=${N}` : 'null'}${q.segs.map((_, i) => `[cv${i}]`).join('')}`];
+  q.segs.forEach((s, i) => {
+    cutParts.push(`[cv${i}]trim=start_frame=${s.sf}:end_frame=${s.ef},setpts=PTS-STARTPTS[ct${i}]`);
+  });
+  cutParts.push(`${q.segs.map((_, i) => `[ct${i}]`).join('')}concat=n=${N}:v=1:a=0[vcut]`);
   const hdr = info.hdr && (process.env.HDR_MODE || 'tonemap') === 'tonemap';
   const tm = hdr
     ? ',zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p'
     : '';
   const graph = [
-    `[0:v]setpts=PTS-STARTPTS,fps=${FPS},select='${sel}',setpts=N/(${FPS}*TB),`
-    + `scale=w='trunc(${f4(W0)}*${z}/2)*2':h='trunc(${f4(H0)}*${z}/2)*2':eval=frame:flags=bicubic,`
+    ...cutParts,
+    `[vcut]scale=w='trunc(${f4(W0)}*${z}/2)*2':h='trunc(${f4(H0)}*${z}/2)*2':eval=frame:flags=bicubic,`
     + `crop=${W}:${H}:'(trunc(${f4(W0)}*${z}/2)*2-${W})/2':'(trunc(${f4(H0)}*${z}/2)*2-${H})/2',format=yuv420p${tm}[vz]`,
     `[vz][1:v]overlay=0:0:format=auto:eof_action=repeat,format=yuv420p[vsub]`,
   ];
@@ -64,7 +74,7 @@ function videoGraph(info, q, zooms, brollEvents = [], firstBrollInput = 4) {
     graph.push(`[${prev}][br${i}]overlay=0:0:format=auto:eof_action=pass:shortest=0:enable='between(t,${at},${end})'[${out}]`);
     prev = out;
   });
-  if (!brollEvents.length) graph[1] = '[vz][1:v]overlay=0:0:format=auto:eof_action=repeat,format=yuv420p[vout]';
+  if (!brollEvents.length) graph[cutParts.length + 1] = '[vz][1:v]overlay=0:0:format=auto:eof_action=repeat,format=yuv420p[vout]';
   return graph;
 }
 

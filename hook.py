@@ -103,7 +103,7 @@ def detect(a):
     if picks is None:
         return {'ok': False, 'reason': 'Faltan planos distintos', 'areas': area.round(3).tolist()}
     mode = 'más quieto'
-    if max(picks) + 1 > 0.35 * a.duration:
+    if not a.hook_only and max(picks) + 1 > 0.35 * a.duration:
         picks, areas = pick(lambda i: cands[i][0])
         mode = 'primera toma estable'
     if max(areas) / max(min(areas), 1e-6) < 1.25:
@@ -241,6 +241,7 @@ if __name__ == '__main__':
     ap.add_argument('--plan')
     ap.add_argument('--font')
     ap.add_argument('--out')
+    ap.add_argument('--hook-only', dest='hook_only', action='store_true')
     ap.add_argument('--out-w', dest='out_w', type=int, default=W)
     ap.add_argument('--out-h', dest='out_h', type=int, default=H)
     ap.add_argument('--crf', type=int, default=12)

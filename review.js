@@ -104,7 +104,7 @@ button.dng{color:var(--usr)}
 var TOKEN = '';
 try { TOKEN = localStorage.getItem('bedit_token') || ''; } catch (e) {}
 var app = document.getElementById('app');
-var cur = null, removed = {}, restored = {}, edits = {}, times = {}, manualCuts = [], words = [], poll = null, rawPoll = null, dirty = false, tab = 'pendiente', mode = 'quitar', lastJobs = [], listNotice = '', brollClips = [], brollSuggestions = [], brollEvents = [], brollPreviewEvent = null, multiFiles = [];
+var cur = null, removed = {}, restored = {}, edits = {}, times = {}, manualCuts = [], words = [], poll = null, rawPoll = null, dirty = false, tab = 'pendiente', mode = 'quitar', lastJobs = [], listNotice = '', brollClips = [], brollSuggestions = [], brollEvents = [], brollPreviewEvent = null, multiFiles = [], nvHookFile = null, nvBodyFile = null, nvTitleDraft = '', nvQueue = [], nvBusy = false, nvRefreshHook = function () {};
 var tlPxPerSec = 0, tlDur = 0, tlKeep = [];
 
 function api(path, opts) {
@@ -179,17 +179,14 @@ function drawList() {
   var names = { pendiente: 'Pendientes', aprobado: 'Listos', publicado: 'Publicados', eliminado: 'Eliminados' };
   var h = '';
   if (listNotice) { h += '<p class="msg">' + esc(listNotice) + '</p>'; listNotice = ''; }
-  h += '<div class="list-tools" style="margin-bottom:10px"><b>🎬 Subir video con gancho</b>' +
-    '<div class="legend">Un solo video: primero los 3 planos del gancho (cerca, de pie, al fondo) y después el contenido. El sistema detecta los planos solo; el título queda detrás de ti. Si no escribes título, se procesa sin gancho.</div>' +
-    '<input type="file" id="hookFile" accept="video/*" style="display:none">' +
-    '<textarea id="hookTitle" rows="2" maxlength="120" placeholder="Título del gancho (ej: ASÍ EDITO / MIS VIDEOS CON IA). Cada salto de línea queda como línea." style="width:100%;max-width:420px;margin:6px 0;display:block"></textarea>' +
-    '<button id="hookPick">Elegir video…</button> <button class="pri" id="hookSend" disabled>Enviar</button>' +
-    '<span class="msg" id="hookStatus"></span></div>';
-  h += '<div class="list-tools" style="margin-bottom:10px"><b>🎬 Unir clips en un video nuevo</b>' +
-    '<div class="legend">Si grabaste la misma toma en varios clips (cortaste y seguiste grabando), adjúntalos aquí en orden: se pegan uno después del otro, sin nada entre medio, y se procesan como un solo video de Talking Head.</div>' +
-    '<input type="file" id="multiFiles" accept="video/*" multiple style="display:none">' +
-    '<button id="multiPick">Elegir clips…</button> <button class="pri" id="multiSend" disabled>Enviar</button>' +
-    '<div id="multiList" class="legend"></div><span class="msg" id="multiStatus"></span></div>';
+  h += '<div class="list-tools" style="margin-bottom:10px"><b>🎬 Nuevo video</b>' +
+    '<div class="legend">Título + gancho (video con las 3 posiciones, se detectan solas) + cuerpo (el video completo hablando). Puedes seguir agregando: se van a la cola y se procesan de a uno.</div>' +
+    '<textarea id="nvTitle" rows="2" maxlength="120" placeholder="Título (obligatorio). Cada salto de línea queda como línea aparte." style="width:100%;max-width:420px;margin:6px 0;display:block">' + esc(nvTitleDraft) + '</textarea>' +
+    '<input type="file" id="nvHook" accept="video/*" style="display:none"><input type="file" id="nvBody" accept="video/*" style="display:none">' +
+    '<button id="nvHookPick">Adjuntar gancho</button> <span class="msg" id="nvHookName"></span><br>' +
+    '<button id="nvBodyPick" style="margin-top:6px">Adjuntar cuerpo</button> <span class="msg" id="nvBodyName"></span><br>' +
+    '<button class="pri" id="nvSend" style="margin-top:8px" disabled>Enviar</button>' +
+    '<div id="nvQueue" class="legend"></div></div>';
   h += '<div class="list-tools"><div class="tabs">';
   ['pendiente', 'aprobado', 'publicado', 'eliminado'].forEach(function (k) { h += '<button data-tab="' + k + '"' + (tab === k ? ' class="on"' : '') + '>' + names[k] + ' (' + counts[k] + ')</button>'; });
   h += '</div>';
@@ -245,50 +242,26 @@ function drawList() {
       showList();
     }).catch(function (e) { listNotice = 'No se pudo limpiar el historial: ' + e.message; showList(); });
   };
-  var mfInput = document.getElementById('multiFiles'), mfPick = document.getElementById('multiPick'), mfList = document.getElementById('multiList'), mfSend = document.getElementById('multiSend'), mfStatus = document.getElementById('multiStatus');
-  function renderMultiList() {
-    if (!multiFiles.length) { mfList.innerHTML = ''; mfSend.disabled = true; return; }
-    mfList.innerHTML = multiFiles.map(function (f, i) {
-      return '<div>' + (i + 1) + '. ' + esc(f.name) + ' <button type="button" data-rm="' + i + '">✕</button></div>';
-    }).join('');
-    mfSend.disabled = multiFiles.length < 2;
-    Array.prototype.forEach.call(mfList.querySelectorAll('[data-rm]'), function (btn) {
-      btn.onclick = function () { multiFiles.splice(+btn.getAttribute('data-rm'), 1); renderMultiList(); };
-    });
+  var nvT = document.getElementById('nvTitle'), nvH = document.getElementById('nvHook'), nvB = document.getElementById('nvBody'), nvS = document.getElementById('nvSend');
+  function nvRefresh() {
+    document.getElementById('nvHookName').textContent = nvHookFile ? nvHookFile.name : '';
+    document.getElementById('nvBodyName').textContent = nvBodyFile ? nvBodyFile.name : '';
+    nvS.disabled = !(nvT.value.trim() && nvHookFile && nvBodyFile);
+    var q = document.getElementById('nvQueue');
+    if (q) q.innerHTML = nvQueue.map(function (it) { return '<div>' + (it.state === 'subiendo' ? '⏫ Subiendo: ' : (it.state === 'error' ? '⚠️ Falló: ' : '⏳ En espera de subir: ')) + esc(it.title.split('\n')[0]) + (it.error ? ' — ' + esc(it.error) : '') + '</div>'; }).join('');
   }
-  var hkInput = document.getElementById('hookFile'), hkPick = document.getElementById('hookPick'), hkSend = document.getElementById('hookSend'), hkStatus = document.getElementById('hookStatus'), hkTitle = document.getElementById('hookTitle');
-  var hkFile = null;
-  hkPick.onclick = function () { hkInput.click(); };
-  hkInput.onchange = function () { hkFile = hkInput.files[0] || null; hkSend.disabled = !hkFile; hkStatus.textContent = hkFile ? ' ' + hkFile.name : ''; };
-  hkSend.onclick = function () {
-    if (!hkFile) return;
-    hkSend.disabled = true; hkPick.disabled = true; hkStatus.textContent = ' Subiendo…';
-    var fd = new FormData();
-    var title = hkTitle.value.replace(/\s+$/, '').replace(/^\s+/, '');
-    fd.append('options', JSON.stringify(title ? { hook: { title: title } } : {}));
-    fd.append('video', hkFile, hkFile.name);
-    api('/jobs', { method: 'POST', body: fd }).then(function () {
-      hkFile = null; tab = 'pendiente'; listNotice = 'Video en cola para procesar.'; showList();
-    }).catch(function (e) {
-      hkStatus.textContent = ''; hkSend.disabled = false; hkPick.disabled = false;
-      alert('No se pudo subir: ' + e.message);
-    });
+  nvRefreshHook = nvRefresh;
+  document.getElementById('nvHookPick').onclick = function () { nvH.click(); };
+  document.getElementById('nvBodyPick').onclick = function () { nvB.click(); };
+  nvH.onchange = function () { nvHookFile = nvH.files[0] || null; nvRefresh(); };
+  nvB.onchange = function () { nvBodyFile = nvB.files[0] || null; nvRefresh(); };
+  nvT.oninput = function () { nvTitleDraft = nvT.value; nvRefresh(); };
+  nvS.onclick = function () {
+    nvQueue.push({ title: nvT.value.trim(), hook: nvHookFile, body: nvBodyFile, state: 'espera' });
+    nvHookFile = null; nvBodyFile = null; nvTitleDraft = ''; nvT.value = ''; nvH.value = ''; nvB.value = '';
+    nvRefresh(); nvPump();
   };
-  renderMultiList();
-  mfPick.onclick = function () { mfInput.click(); };
-  mfInput.onchange = function () { multiFiles = Array.prototype.slice.call(mfInput.files); renderMultiList(); };
-  mfSend.onclick = function () {
-    if (!confirm('Se van a unir ' + multiFiles.length + ' clips en ese orden, pegados sin nada entre medio, y se van a procesar como un solo video de Talking Head. ¿Continuar?')) return;
-    mfSend.disabled = true; mfPick.disabled = true; mfStatus.textContent = 'Subiendo y procesando…';
-    var fd = new FormData();
-    multiFiles.forEach(function (f) { fd.append('files', f, f.name); });
-    api('/jobs/multi', { method: 'POST', body: fd }).then(function () {
-      multiFiles = []; tab = 'pendiente'; listNotice = 'Clips unidos y en cola para procesar.'; showList();
-    }).catch(function (e) {
-      mfStatus.textContent = ''; mfSend.disabled = false; mfPick.disabled = false;
-      alert('No se pudo subir: ' + e.message);
-    });
-  };
+  nvRefresh();
   var recut = document.getElementById('recutPending');
   if (recut) recut.onclick = function () {
     var count = lastJobs.filter(function (j) { return stateOf(j) === 'pendiente' && j.status === 'listo'; }).length;
@@ -302,6 +275,24 @@ function drawList() {
   };
 }
 
+
+// Cola de subidas (gancho + cuerpo): se suben de a una mientras sigues agregando; el servidor las procesa en su propia cola.
+function nvPump() {
+  if (nvBusy) return;
+  var it = nvQueue.filter(function (x) { return x.state === 'espera'; })[0];
+  if (!it) return;
+  nvBusy = true; it.state = 'subiendo'; nvRefreshHook();
+  var fd = new FormData();
+  fd.append('title', it.title);
+  fd.append('gancho', it.hook, it.hook.name);
+  fd.append('cuerpo', it.body, it.body.name);
+  api('/jobs/gancho', { method: 'POST', body: fd }).then(function () {
+    nvQueue.splice(nvQueue.indexOf(it), 1); nvBusy = false; nvRefreshHook(); nvPump();
+    if (document.getElementById('nvTitle')) showList();
+  }).catch(function (e) {
+    it.state = 'error'; it.error = e.message; nvBusy = false; nvRefreshHook(); nvPump();
+  });
+}
 function openJob(id) {
   cur = id; removed = {}; restored = {}; edits = {}; times = {}; manualCuts = []; dirty = false; mode = 'quitar'; clearInterval(poll); clearInterval(rawPoll);
   app.innerHTML = '<p class="msg">Cargando…</p>';
@@ -350,12 +341,12 @@ function render(d) {
   }
   if (d.hook && st !== 'eliminado') {
     h += '<div class="music"><div class="mhead"><b>🎯 Gancho</b></div>' +
-      '<div class="legend" style="margin:6px 0">Segundo (del video original) donde empieza cada plano de 1 s. Si el detector se equivocó, corrígelos y regenera. Lo que ves es la vista previa (720p): al aprobar se exporta en máxima calidad.</div>' +
+      '<div class="legend" style="margin:6px 0">Segundo (del video del gancho) donde empieza cada plano de 1 s. Si el detector se equivocó, corrígelos y regenera. Lo que ves es la vista previa (720p): al aprobar se exporta en máxima calidad.</div>' +
       '<textarea id="hkTitle" rows="2" maxlength="120" style="width:100%;margin-bottom:6px">' + esc(d.hook.title) + '</textarea>' +
       '<div class="legend" style="margin:0">Cerca <input type="number" id="hk0" step="0.05" min="0" style="width:70px" value="' + d.hook.starts[0] + '"> ' +
       'De pie <input type="number" id="hk1" step="0.05" min="0" style="width:70px" value="' + d.hook.starts[1] + '"> ' +
       'Fondo <input type="number" id="hk2" step="0.05" min="0" style="width:70px" value="' + d.hook.starts[2] + '"> ' +
-      'Cuerpo desde <input type="number" id="hkBody" step="0.05" min="0" style="width:70px" value="' + d.hook.bodyStart + '"></div>' +
+      (d.hook.hookFile ? '' : 'Cuerpo desde <input type="number" id="hkBody" step="0.05" min="0" style="width:70px" value="' + d.hook.bodyStart + '">') + '</div>' +
       '<div class="bar" style="margin-top:8px"><button id="hkApply">Regenerar gancho</button><span class="msg" id="hkInfo"></span></div></div>';
   } else if (d.hookError) {
     h += '<p class="msg">No se pudo armar el gancho (' + esc(d.hookError) + '): el video se procesó sin gancho.</p>';
@@ -416,7 +407,7 @@ function render(d) {
     if (dirty && !confirm('Tienes cambios sin aplicar que se perderán al regenerar el gancho. ¿Continuar?')) return;
     var num = function (id) { return Number(document.getElementById(id).value); };
     hkA.disabled = true; hkA.textContent = 'Enviando…';
-    api('/jobs/' + cur + '/hook', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: document.getElementById('hkTitle').value, starts: [num('hk0'), num('hk1'), num('hk2')], bodyStart: num('hkBody') }) })
+    api('/jobs/' + cur + '/hook', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: document.getElementById('hkTitle').value, starts: [num('hk0'), num('hk1'), num('hk2')], bodyStart: document.getElementById('hkBody') ? num('hkBody') : undefined }) })
       .then(function () { openJob(cur); }).catch(function (e) { alert(e.message); hkA.disabled = false; hkA.textContent = 'Regenerar gancho'; });
   };
   var rc = document.getElementById('recutJob');

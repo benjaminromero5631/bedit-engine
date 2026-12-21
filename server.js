@@ -63,6 +63,34 @@ function receiveFile(req, target, field, maxFileSize = 3e9) {
   });
 }
 
+
+/** Recibe dos archivos con nombre (campos del formulario) directo a disco: { campo: ruta destino }. */
+function receiveNamedFiles(req, targets, maxFileSize = 3e9) {
+  return new Promise((resolve, reject) => {
+    const bb = Busboy({ headers: req.headers, limits: { fileSize: maxFileSize, files: Object.keys(targets).length } });
+    const fields = {}, names = {}, pendings = []; let tooBig = false;
+    bb.on('field', (k, v) => { fields[k] = v; });
+    bb.on('file', (name, stream, info) => {
+      if (!targets[name]) { stream.resume(); return; }
+      names[name] = info.filename;
+      const ws = fs.createWriteStream(targets[name]);
+      stream.on('limit', () => { tooBig = true; });
+      stream.pipe(ws);
+      pendings.push(new Promise((r, j) => { ws.on('finish', r); ws.on('error', j); }));
+    });
+    bb.on('close', async () => {
+      try {
+        await Promise.all(pendings);
+        for (const k of Object.keys(targets)) if (!names[k]) throw new Error(`Falta el archivo "${k}"`);
+        if (tooBig) throw new Error('Archivo demasiado grande');
+        resolve({ fields, names });
+      } catch (e) { reject(e); }
+    });
+    bb.on('error', reject);
+    req.pipe(bb);
+  });
+}
+
 /** Recibe varios archivos bajo el mismo campo (para unir clips de una misma toma en un video). */
 function receiveFiles(req, dir, field, maxFileSize = 500 * 1024 * 1024, maxFiles = 8) {
   return new Promise((resolve, reject) => {
@@ -525,6 +553,23 @@ const server = http.createServer(async (req, res) => {
         });
         push({ id: job.id, name, status: 'listo' }).catch(() => {});
         return send(res, 201, { id: job.id, status: 'listo' });
+      } catch (e) {
+        await fsp.rm(dir, { recursive: true, force: true });
+        return send(res, 400, { error: e.message });
+      }
+    }
+    if (p === '/jobs/gancho' && req.method === 'POST') {
+      // Formato nuevo: título + video del gancho (3 planos, se detectan solos) + video del cuerpo (completo).
+      // Todo entra a la misma cola de jobs; de a uno se procesa. Solo 1 de cada 3 lleva tarjetas de palabra.
+      const { job, dir } = await createJob({ ext: '.mov' });
+      try {
+        const { fields } = await receiveNamedFiles(req, { cuerpo: path.join(dir, job.input), gancho: path.join(dir, 'hook_input.mov') });
+        const title = String(fields.title || '').replace(/\r/g, '').trim();
+        if (!title) throw new Error('El título es obligatorio');
+        const options = { hook: { title, hookFile: 'hook_input.mov' }, wordCard: await pickWordCardDefault(1 / 3), music: false };
+        await updateJob(job.id, { options, name: safeName(title.split('\n')[0]), format: 'talking-head' });
+        await enqueue(job.id);
+        return send(res, 202, { id: job.id, status: 'en cola' });
       } catch (e) {
         await fsp.rm(dir, { recursive: true, force: true });
         return send(res, 400, { error: e.message });

@@ -17,7 +17,7 @@ async function renderWithHook({ dir, input, info, hook, signal, onProgress, qual
   if (!hook) return renderVideo({ dir, input, info, signal, onProgress, ...rest });
   onProgress?.(0);
   const preview = quality !== 'final';
-  await buildHook({ dir, input, info, hook, signal, preview });
+  await buildHook({ dir, input: hook.hookFile ? path.join(dir, hook.hookFile) : input, info: hook.hookInfo || info, hook, signal, preview });
   const stats = await renderVideo({ dir, input, info, signal, ...rest, hookMode: { subtitleY: hook.subtitleY, preview }, outputFile: 'body.mp4', voiceFile: 'voice.wav', onProgress: (p) => onProgress?.(0.15 + 0.8 * p) });
   await prependHook({ dir, bodyFile: path.join(dir, 'body.mp4'), bodyVoice: path.join(dir, 'voice.wav'), audioK: preview ? '192k' : '320k' });
   await fs.rm(path.join(dir, 'body.mp4'), { force: true });
@@ -25,17 +25,20 @@ async function renderWithHook({ dir, input, info, hook, signal, onProgress, qual
   return { ...stats, file: path.join(dir, 'final.mp4'), duration: stats.duration + HOOK_SECONDS, frames: stats.frames + HOOK_SECONDS * 30, hook: true, quality: preview ? 'preview' : 'final' };
 }
 
-/** Opciones del gancho: planos a mano o detectados, y desde dónde empieza el cuerpo. */
-async function planHook({ input, info, options }) {
+/** Opciones del gancho. Con `hookFile` el gancho viene en su propio video (solo planos) y el cuerpo es el video completo. */
+async function planHook({ dir, input, info, options }) {
   const h = options.hook;
   if (!h || !String(h.title || '').trim()) return { hook: null };
+  const hookPath = h.hookFile ? path.join(dir, h.hookFile) : input;
+  const hookInfo = h.hookFile ? await probe(hookPath) : info;
+  if (hookInfo.duration > 60) throw new Error('El video del gancho dura más de 1 minuto');
   let starts = Array.isArray(h.starts) && h.starts.length === 3 ? h.starts.map(Number) : null;
   if (!starts) {
-    const d = await detectHook({ input, info });
+    const d = await detectHook({ input: hookPath, info: hookInfo, hookOnly: !!h.hookFile });
     if (!d.ok) return { hook: null, hookError: d.reason };
     starts = d.starts;
   }
-  const bodyStart = Number.isFinite(Number(h.bodyStart)) ? Number(h.bodyStart) : Math.max(...starts) + 1;
+  const bodyStart = h.hookFile ? 0 : (Number.isFinite(Number(h.bodyStart)) ? Number(h.bodyStart) : Math.max(...starts) + 1);
   let subtitleY = Number.isFinite(Number(h.subtitleY)) ? Number(h.subtitleY) : null;
   if (subtitleY === null) {
     // a la altura del cuello: debajo del mentón más bajo del video (con el zoom más fuerte), sin tapar la boca
@@ -47,7 +50,7 @@ async function planHook({ input, info, options }) {
       }
     } catch {}
   }
-  return { hook: { title: String(h.title).trim(), starts, bodyStart, subtitleY: subtitleY ?? PRESET.hookSubtitle.centerYPct }, hookError: null };
+  return { hook: { title: String(h.title).trim(), starts, bodyStart, subtitleY: subtitleY ?? PRESET.hookSubtitle.centerYPct, hookFile: h.hookFile || null, hookInfo: h.hookFile ? hookInfo : null }, hookError: null };
 }
 export const headCut = (hook) => (hook && hook.bodyStart > 0 ? [{ s: 0, e: hook.bodyStart, head: true }] : []);
 
@@ -58,7 +61,7 @@ export async function processJob({ dir, input, options = {}, music, setStatus, s
   setStatus('analizando', 0.02);
   const wav = path.join(dir, 'audio16k.wav');
   const audio = await extractAudio16k(input, info, wav);
-  const { hook, hookError } = await planHook({ input, info, options });
+  const { hook, hookError } = await planHook({ dir, input, info, options });
   setStatus('transcribiendo', 0.05);
   const chunks = await transcribe(wav, dir, options.transcript);
   const wordCard = options.wordCard !== false;
@@ -190,16 +193,17 @@ export async function updateHookProject({ dir, project, patch }) {
   const title = String(patch.title ?? prev.title).trim();
   if (!title) throw new Error('Escribe el título del gancho');
   const starts = (patch.starts ?? prev.starts).map(Number);
-  if (starts.length !== 3 || starts.some((x) => !Number.isFinite(x) || x < 0 || x + 1 > project.info.duration + 0.05)) throw new Error('Los 3 planos deben quedar dentro del video');
-  const bodyStart = Number.isFinite(Number(patch.bodyStart)) ? Number(patch.bodyStart) : prev.bodyStart;
+  const hookDur = prev.hookInfo?.duration ?? project.info.duration;
+  if (starts.length !== 3 || starts.some((x) => !Number.isFinite(x) || x < 0 || x + 1 > hookDur + 0.05)) throw new Error('Los 3 planos deben quedar dentro del video');
+  const bodyStart = prev.hookFile ? 0 : (Number.isFinite(Number(patch.bodyStart)) ? Number(patch.bodyStart) : prev.bodyStart);
   if (!(bodyStart >= 0 && bodyStart < project.info.duration - 1)) throw new Error('El cuerpo debe empezar antes del final del video');
-  const hook = { title, starts, bodyStart, subtitleY: prev.subtitleY ?? PRESET.hookSubtitle.centerYPct };
+  const hook = { ...prev, title, starts, bodyStart, subtitleY: prev.subtitleY ?? PRESET.hookSubtitle.centerYPct };
   const removed = new Set(), restored = new Set();
   (project.words || []).forEach((w, i) => {
     if (w.x) removed.add(i);
     if (w.k && !w.x) restored.add(i);
   });
-  const others = (project.manualCuts || []).filter((c) => !(c.head || c.s <= 0.001));
+  const others = (project.manualCuts || []).filter((c) => !(c.head || (!prev.hookFile && c.s <= 0.001)));
   return editJob({
     dir, project: { ...project, hook }, removed, restored, edits: {}, times: {},
     manualCuts: [...headCut(hook), ...others], brollEvents: project.brollEvents || [], sensitivity: 'gancho',

@@ -28,11 +28,11 @@ export function hookFilter(info, small = false) {
 }
 
 /** Busca solo los 3 planos (cerca / de pie / al fondo) por el tamaño de la silueta. */
-export async function detectHook({ input, info }) {
+export async function detectHook({ input, info, hookOnly = false }) {
   const py = process.env.PYTHON || 'python3';
   const limit = Math.min(info.duration, 60);
   const { stdout } = await run(py, ['-I', await script(), 'detect', '--input', input, '--duration', String(limit), '--model', await model(),
-    '--vf-small', hookFilter(info, true)]);
+    '--vf-small', hookFilter(info, true), ...(hookOnly ? ['--hook-only'] : [])]);
   return JSON.parse(stdout.toString().trim().split('\n').pop());
 }
 

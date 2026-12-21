@@ -57,3 +57,9 @@ B Edit es el sistema personal de edición automática de videos cortos verticale
 - El usuario prefiere cambios rápidos, directos y con bajo consumo de tokens.
 - Para cambios autorizados, implementar y desplegar cuando sea posible. El usuario pidió que no se hagan verificaciones adicionales salvo que las solicite; respetar esto y evitar pruebas exploratorias innecesarias.
 - Comunicar con claridad qué quedó hecho y qué bloqueo concreto impide terminar. No afirmar que algo está desplegado si solo se subió a GitHub.
+
+## Subida en 2 archivos (dic-2026)
+- `/review` → "Nuevo video": Título (obligatorio) + Adjuntar gancho + Adjuntar cuerpo + Enviar. Se pueden seguir agregando; quedan en cola (cliente) y luego en la cola serial del servidor. Drive queda obsoleto.
+- `POST /jobs/gancho` (multipart: title, gancho, cuerpo). El video del gancho (≤60 s) solo trae los 3 planos (detección automática, sin fallback); el cuerpo es el video completo (bodyStart=0).
+- Tarjetas de palabra: solo 1 de cada 3 videos (`pickWordCardDefault(1/3)`).
+- Los jobs viejos de un solo archivo siguen funcionando.

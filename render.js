@@ -41,7 +41,7 @@ function zoomExpr(events) {
   return `(1+${terms.join('+')})`;
 }
 
-function videoGraph(info, q, zooms, brollEvents = [], firstBrollInput = 4) {
+function videoGraph(info, q, zooms, brollEvents = [], firstBrollInput = 4, grade = '') {
   const base = Math.max(W / info.width, H / info.height);
   const W0 = info.width * base, H0 = info.height * base;
   const z = zoomExpr(zooms);
@@ -63,7 +63,7 @@ function videoGraph(info, q, zooms, brollEvents = [], firstBrollInput = 4) {
   const graph = [
     ...cutParts,
     `[vcut]scale=w='trunc(${f4(W0)}*${z}/2)*2':h='trunc(${f4(H0)}*${z}/2)*2':eval=frame:flags=bicubic,`
-    + `crop=${W}:${H}:'(trunc(${f4(W0)}*${z}/2)*2-${W})/2':'(trunc(${f4(H0)}*${z}/2)*2-${H})/2',format=yuv420p${tm}[vz]`,
+    + `crop=${W}:${H}:'(trunc(${f4(W0)}*${z}/2)*2-${W})/2':'(trunc(${f4(H0)}*${z}/2)*2-${H})/2',format=yuv420p${tm}${grade ? ',' + grade : ''}[vz]`,
     `[vz][1:v]overlay=0:0:format=auto:eof_action=repeat,format=yuv420p[vsub]`,
   ];
   let prev = 'vsub';
@@ -78,7 +78,7 @@ function videoGraph(info, q, zooms, brollEvents = [], firstBrollInput = 4) {
   return graph;
 }
 
-export async function buildVoice(dir, input, info, q, voice = path.join(dir, 'voice.wav')) {
+export async function buildVoice(dir, input, info, q, voice = path.join(dir, 'voice.wav'), tp = -1) {
   const outDur = q.frames / FPS;
   const align = alignFilter(info);
   const pre = path.join(dir, `${path.basename(voice, '.wav')}_pre.wav`);
@@ -113,8 +113,8 @@ export async function buildVoice(dir, input, info, q, voice = path.join(dir, 'vo
     await run('ffmpeg', ['-y', '-v', 'error', '-i', pre, '-ar', '48000', '-c:a', 'pcm_f32le', voice]);
     return { voice, outDur, measured: m };
   }
-  const ln = `loudnorm=I=-14:TP=-1:LRA=11:measured_I=${m.input_i}:measured_TP=${m.input_tp}:measured_LRA=${m.input_lra}:measured_thresh=${m.input_thresh}:offset=${m.target_offset}:linear=true`;
-  await run('ffmpeg', ['-y', '-v', 'error', '-i', pre, '-af', `${ln},aresample=48000,aformat=channel_layouts=stereo,alimiter=limit=0.89:level=disabled`, '-ar', '48000', '-c:a', 'pcm_f32le', voice]);
+  const ln = `loudnorm=I=-14:TP=${tp}:LRA=11:measured_I=${m.input_i}:measured_TP=${m.input_tp}:measured_LRA=${m.input_lra}:measured_thresh=${m.input_thresh}:offset=${m.target_offset}:linear=true`;
+  await run('ffmpeg', ['-y', '-v', 'error', '-i', pre, '-af', `${ln},aresample=48000,aformat=channel_layouts=stereo,alimiter=limit=${(10 ** ((tp - 0.5) / 20)).toFixed(3)}:level=disabled`, '-ar', '48000', '-c:a', 'pcm_f32le', voice]);
   return { voice, outDur, measured: m };
 }
 
@@ -130,14 +130,14 @@ export async function musicAudioFilter(music, outDur, voiceLabel, musicIdx) {
   return { filter, musicArgs };
 }
 
-export async function renderVideo({ dir, input, info, plan, music, brollEvents = [], onProgress, signal, outputFile = 'final.mp4', voiceFile = 'voice.wav' }) {
+export async function renderVideo({ dir, input, info, plan, music, brollEvents = [], onProgress, signal, outputFile = 'final.mp4', voiceFile = 'voice.wav', hookMode = null }) {
   registerFonts();
   const q = quantizeKeep(plan.keep, info.duration);
   if (!q.frames) throw new Error('No quedó nada de video después de los cortes');
   const renderId = crypto.randomUUID();
   const voiceTmp = path.join(dir, `voice_${renderId}.wav`);
   const out = path.join(dir, `final_${renderId}.mp4`);
-  const { voice, outDur } = await buildVoice(dir, input, info, q, voiceTmp);
+  const { voice, outDur } = await buildVoice(dir, input, info, q, voiceTmp, hookMode ? -1.5 : -1);
   if (signal?.aborted) {
     await Promise.all([fs.rm(voiceTmp, { force: true }), fs.rm(path.join(dir, `${path.basename(voiceTmp, '.wav')}_pre.wav`), { force: true })]);
     throw Object.assign(new Error('Render cancelado'), { name: 'AbortError' });
@@ -151,7 +151,7 @@ export async function renderVideo({ dir, input, info, plan, music, brollEvents =
     throw Object.assign(new Error('Render cancelado'), { name: 'AbortError' });
   }
   const firstBrollInput = 3 + (musicArgs.length ? 1 : 0);
-  const graph = [...videoGraph(info, q, plan.zoomEvents, brollEvents, firstBrollInput), audioFilter].join(';');
+  const graph = [...videoGraph(info, q, plan.zoomEvents, brollEvents, firstBrollInput, hookMode ? PRESET.hookGrade : ''), audioFilter].join(';');
   const script = path.join(dir, 'video.graph');
   await fs.writeFile(script, graph);
 
@@ -163,10 +163,10 @@ export async function renderVideo({ dir, input, info, plan, music, brollEvents =
     ...brollEvents.flatMap((event) => ['-stream_loop', '-1', '-i', event.file]),
     '-filter_complex', graph,
     '-map', '[vout]', '-map', '[aout]',
-    '-c:v', 'libx264', '-preset', process.env.X264_PRESET || 'slow', '-crf', process.env.X264_CRF || '17',
+    '-c:v', 'libx264', '-preset', process.env.X264_PRESET || 'slow', '-crf', hookMode ? '18' : (process.env.X264_CRF || '17'),
     '-profile:v', 'high', '-level', '4.2', '-pix_fmt', 'yuv420p', '-r', String(FPS), '-g', '60',
     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
-    '-c:a', 'aac', '-b:a', '192k', '-ar', '48000',
+    '-c:a', 'aac', '-b:a', hookMode ? '256k' : '192k', '-ar', '48000',
     '-t', f4(outDur), '-movflags', '+faststart', out,
   ];
   const thr = process.env.THREADS ? ['-filter_complex_threads', process.env.THREADS] : [];
@@ -196,7 +196,8 @@ export async function renderVideo({ dir, input, info, plan, music, brollEvents =
   const g = cv.getContext('2d');
   const blank = Buffer.alloc(W * H * 4);
   let lastSig = null, lastBuf = blank;
-  const ps = plan.phrases;
+  // formato con gancho: los subtítulos de una palabra van a la altura del cuello medida en este video
+  const ps = hookMode?.subtitleY ? plan.phrases.map((p) => (p.style === 'palabra' ? { ...p, pos: { x: 0.5, y: hookMode.subtitleY } } : p)) : plan.phrases;
   const wc = plan.wordCardEvents || [];
   const pop = PRESET.highlight.popSec + 0.05;
   let wcIdx = 0;

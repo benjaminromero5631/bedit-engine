@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { run } from './media.js';
-import { buildVoice } from './render.js';
+import { PRESET } from './core/config.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const W = 1080, H = 1920, FPS = 30;
@@ -17,14 +17,14 @@ async function firstExisting(list) {
 }
 const script = () => firstExisting([path.join(here, '..', 'python', 'hook.py'), path.join(here, 'hook.py')]);
 const model = () => firstExisting([path.join(here, '..', 'models', 'selfie_segmentation.tflite'), path.join(here, 'models', 'selfie_segmentation.tflite')]);
-const font = () => firstExisting([path.join(here, '..', 'fonts', 'montserrat-extrabold.ttf'), path.join(here, 'montserrat-extrabold.ttf')]);
+const font = () => firstExisting([path.join(here, '..', 'fonts', 'anton.ttf'), path.join(here, 'anton.ttf')]);
 
 /** Mismo encuadre que el render principal (cubrir 1080x1920) y, si el video es HDR, el mismo tonemap. */
 export function hookFilter(info, small = false) {
   const hdr = info.hdr && (process.env.HDR_MODE || 'tonemap') === 'tonemap';
   const tm = hdr ? ',zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p' : '';
   const pre = tm ? tm.slice(1) + ',' : '';
-  return small ? `${pre}scale=256:256` : `${pre}scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`;
+  return small ? `${pre}scale=256:256` : `${pre}scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},${PRESET.hookGrade}`;
 }
 
 /** Busca solo los 3 planos (cerca / de pie / al fondo) por el tamaño de la silueta. */
@@ -36,9 +36,18 @@ export async function detectHook({ input, info }) {
   return JSON.parse(stdout.toString().trim().split('\n').pop());
 }
 
+/** Altura (0..1) del mentón más bajo del cuerpo: para que los subtítulos nunca tapen la boca. */
+export async function detectChin({ input, info, start }) {
+  const py = process.env.PYTHON || 'python3';
+  const dur = Math.max(1, Math.min(info.duration - start, 60));
+  const { stdout } = await run(py, ['-I', await script(), 'face', '--input', input, '--start', String(start), '--duration', String(dur), '--model', await model(), '--vf-small-cover',
+    `${hookFilter(info, true).replace(/scale=256:256$/, '')}scale=270:480:force_original_aspect_ratio=increase,crop=270:480`]);
+  return JSON.parse(stdout.toString().trim().split('\n').pop());
+}
+
 /** Arma dir/hook.mp4 (3 s, 1080x1920, 30 fps, con su audio). Reusa el anterior si el plan no cambió. */
 export async function buildHook({ dir, input, info, hook, signal }) {
-  const plan = { title: hook.title, starts: hook.starts, titleY: hook.titleY ?? 0.36, jitterPx: 4, jitterHz: 8, seed: 7 };
+  const plan = { title: hook.title, starts: hook.starts, seed: 7, v: 2 };
   const planPath = path.join(dir, HOOK_PLAN_FILE);
   const out = path.join(dir, 'hook.mp4');
   try {
@@ -50,12 +59,11 @@ export async function buildHook({ dir, input, info, hook, signal }) {
   await fs.writeFile(planTmp, JSON.stringify(plan));
   await run(py, ['-I', await script(), 'render', '--input', input, '--vf', hookFilter(info), '--model', await model(), '--plan', planTmp, '--font', await font(), '--out', vOnly]);
   if (signal?.aborted) throw Object.assign(new Error('Render cancelado'), { name: 'AbortError' });
-  const segs = plan.starts.map((s) => { const sf = Math.round(s * FPS); return { sf, ef: sf + FPS }; });
+  // el gancho va mudo
   const voice = path.join(dir, 'hook_voice.wav');
-  await buildVoice(dir, input, info, { segs, frames: segs.length * FPS }, voice);
+  await run('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-t', String(HOOK_SECONDS), '-c:a', 'pcm_f32le', voice]);
   await run('ffmpeg', ['-y', '-v', 'error', '-i', vOnly, '-i', voice, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-t', String(HOOK_SECONDS), '-movflags', '+faststart', out]);
   await fs.rename(planTmp, planPath);
-  await fs.rm(path.join(dir, 'hook_voice_pre.wav'), { force: true });
   return out;
 }
 
@@ -68,7 +76,7 @@ export async function prependHook({ dir, bodyFile, bodyVoice, outputFile = 'fina
   const tmp = path.join(dir, `hook_final_${Date.now()}.mp4`);
   await run('ffmpeg', ['-y', '-v', 'error', '-i', vcat, '-i', path.join(dir, 'hook_voice.wav'), '-i', bodyVoice,
     '-filter_complex', '[1:a][2:a]concat=n=2:v=0:a=1,aresample=48000[a]', '-map', '0:v', '-map', '[a]',
-    '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart', tmp]);
+    '-c:v', 'copy', '-c:a', 'aac', '-b:a', '256k', '-ar', '48000', '-movflags', '+faststart', tmp]);
   await fs.rename(tmp, path.join(dir, outputFile));
   await fs.rm(vcat, { force: true });
 }

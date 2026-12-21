@@ -182,7 +182,7 @@ function drawList() {
   h += '<div class="list-tools" style="margin-bottom:10px"><b>🎬 Subir video con gancho</b>' +
     '<div class="legend">Un solo video: primero los 3 planos del gancho (cerca, de pie, al fondo) y después el contenido. El sistema detecta los planos solo; el título queda detrás de ti. Si no escribes título, se procesa sin gancho.</div>' +
     '<input type="file" id="hookFile" accept="video/*" style="display:none">' +
-    '<input type="text" id="hookTitle" maxlength="80" placeholder="Título del gancho (ej: Así edito mis videos con IA)" style="width:100%;max-width:420px;margin:6px 0"> ' +
+    '<textarea id="hookTitle" rows="2" maxlength="120" placeholder="Título del gancho (ej: ASÍ EDITO / MIS VIDEOS CON IA). Cada salto de línea queda como línea." style="width:100%;max-width:420px;margin:6px 0;display:block"></textarea>' +
     '<button id="hookPick">Elegir video…</button> <button class="pri" id="hookSend" disabled>Enviar</button>' +
     '<span class="msg" id="hookStatus"></span></div>';
   h += '<div class="list-tools" style="margin-bottom:10px"><b>🎬 Unir clips en un video nuevo</b>' +
@@ -264,7 +264,7 @@ function drawList() {
     if (!hkFile) return;
     hkSend.disabled = true; hkPick.disabled = true; hkStatus.textContent = ' Subiendo…';
     var fd = new FormData();
-    var title = hkTitle.value.trim();
+    var title = hkTitle.value.replace(/\s+$/, '').replace(/^\s+/, '');
     fd.append('options', JSON.stringify(title ? { hook: { title: title } } : {}));
     fd.append('video', hkFile, hkFile.name);
     api('/jobs', { method: 'POST', body: fd }).then(function () {
@@ -351,7 +351,7 @@ function render(d) {
   if (d.hook && st !== 'eliminado') {
     h += '<div class="music"><div class="mhead"><b>🎯 Gancho</b></div>' +
       '<div class="legend" style="margin:6px 0">Segundo (del video original) donde empieza cada plano de 1 s. Si el detector se equivocó, corrígelos y regenera.</div>' +
-      '<input type="text" id="hkTitle" maxlength="80" value="' + esc(d.hook.title) + '" style="width:100%;margin-bottom:6px">' +
+      '<textarea id="hkTitle" rows="2" maxlength="120" style="width:100%;margin-bottom:6px">' + esc(d.hook.title) + '</textarea>' +
       '<div class="legend" style="margin:0">Cerca <input type="number" id="hk0" step="0.05" min="0" style="width:70px" value="' + d.hook.starts[0] + '"> ' +
       'De pie <input type="number" id="hk1" step="0.05" min="0" style="width:70px" value="' + d.hook.starts[1] + '"> ' +
       'Fondo <input type="number" id="hk2" step="0.05" min="0" style="width:70px" value="' + d.hook.starts[2] + '"> ' +

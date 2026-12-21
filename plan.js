@@ -16,6 +16,32 @@ export function mulberry32(a) {
  * `stripFillers` = false deja las muletillas como palabras normales (no se cortan ni se sacan
  * del subtítulo); lo usa el formato Conversación, donde cortar una muletilla podría comerse
  * el inicio de lo que dice la otra persona. Por defecto se comporta igual que siempre. */
+
+// Nombres propios y siglas que Whisper suele escribir mal (formato con gancho).
+const PROPER = { claude: 'Claude', duet: 'Duet', code: 'Code', tdah: 'TDAH', apis: 'APIs', api: 'API', ia: 'IA', youtube: 'YouTube', instagram: 'Instagram', tiktok: 'TikTok', whatsapp: 'WhatsApp', chatgpt: 'ChatGPT', n8n: 'n8n' };
+const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+/** Subtítulo de una palabra: mayúscula al inicio de cada frase, sin puntos ni comas, ¿? en preguntas, nombres bien escritos. */
+function applyOneWordSpelling(words) {
+  let start = true;
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    let t = w.clean.toLowerCase();
+    const prev = (words[i - 1]?.clean || '').toLowerCase();
+    if (PROPER[t] && (t !== 'code' && t !== 'duet' || prev === 'claude')) t = PROPER[t];
+    if (start) t = cap(t);
+    let pre = '', post = '';
+    if (start) {   // ¿ al inicio si la frase termina con ?
+      for (let j = i; j < words.length; j++) {
+        if (/[?]$/.test(words[j].raw)) { pre = '¿'; break; }
+        if (/[.!…]$/.test(words[j].raw)) break;
+      }
+    }
+    if (/[?]$/.test(w.raw)) post = '?';
+    w.shown = pre + t + post;
+    start = /[.?!…]$/.test(w.raw);
+  }
+}
+
 export function buildPhrases(chunks, { stripFillers = true, maxWords = null } = {}) {
   const S = maxWords ? { ...PRESET.subtitle, maxWords } : PRESET.subtitle;
   const words = [];
@@ -31,12 +57,14 @@ export function buildPhrases(chunks, { stripFillers = true, maxWords = null } = 
     const confidence = Number.isFinite(c.confidence) ? c.confidence : null;
     words.push({ raw, clean, start: a, end: Math.max(b, a + 0.05), confidence });
   }
+  if (maxWords === 1) applyOneWordSpelling(words);
   const phrases = [];
   let cur = [];
   const flush = () => {
     if (!cur.length) return;
     let text = cur.map((w) => w.clean).join(' ');
-    if (PRESET.lowercase) text = text.toLowerCase();
+    if (maxWords === 1) text = cur[0].shown;
+    else if (PRESET.lowercase) text = text.toLowerCase();
     phrases.push({ start: cur[0].start, end: cur[cur.length - 1].end, text, kind: 'base', keepBase: false, ...(maxWords === 1 ? { style: 'palabra' } : {}) });
     cur = [];
   };
@@ -50,6 +78,7 @@ export function buildPhrases(chunks, { stripFillers = true, maxWords = null } = 
   flush();
   for (let i = 0; i < phrases.length; i++) {
     const nxt = phrases[i + 1];
+    if (maxWords === 1) { phrases[i].end = nxt ? nxt.start : phrases[i].end + 0.2; continue; }   // cada palabra se queda hasta que empieza la siguiente
     if (nxt) phrases[i].end = nxt.start - phrases[i].end < 0.35 ? nxt.start : Math.min(phrases[i].end + 0.2, nxt.start);
     else phrases[i].end += 0.2;
   }

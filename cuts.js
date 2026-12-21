@@ -25,6 +25,8 @@ export const CUT_PRESETS = {
   suave:  { ...CUT_CFG, aboveFloorDb: 8,  padLead: 0.14, padTail: 0.22, closeGap: 0.4 },
   normal: { ...CUT_CFG },
   fuerte: { ...CUT_CFG, aboveFloorDb: 16, thrMaxDb: -30, closeGap: 0.07, wordPadBefore: 0.015, wordPadAfter: 0.025, speechGuardBefore: 0.04, speechGuardAfter: 0.04, padLead: 0.015, padTail: 0.025, minCut: 0.05, requireWords: true },
+  // Talking Head con gancho: umbral fijo -42 dBFS medido cada 5 ms, 0,05 s antes y después de cada tramo, une huecos de 0,12 s o menos
+  gancho: { ...CUT_CFG, hop: 0.005, thrMinDb: -42, thrMaxDb: -42, aboveFloorDb: 0, padLead: 0.05, padTail: 0.05, closeGap: 0.12, minCut: 0.12 },
   // Formato "Conversación": dos personas hablando, se deja bastante más aire entre frases
   // (~0,4-0,5s en total, sumando el padTail del tramo anterior y el padLead del siguiente)
   // y se acerca menos al borde del silencio (closeGap más grande) para no mordisquear

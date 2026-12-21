@@ -100,7 +100,7 @@ export function drawSubtitle(c, W, H, text, S = PRESET.subtitle, pos) {
   c.fillStyle = S.fill;
   applyShadow(c, S.shadow, fontPx);
   let wmax = 0;
-  lines.forEach((ln, i) => { wmax = Math.max(wmax, measure(c, ln)); c.fillText(ln, cx, top + lh * i + lh / 2); });
+  for (let pass = 0; pass < (S.shadowPasses || 1); pass++) lines.forEach((ln, i) => { wmax = Math.max(wmax, measure(c, ln)); c.fillText(ln, cx, top + lh * i + lh / 2); });
   c.restore();
   return { x: cx - wmax / 2, y: top, w: wmax, h: blockH };
 }

@@ -6,7 +6,8 @@ import { makePlan, replan, editPlan } from './core/plan.js';
 import { keepFromCuts } from './core/cuts.js';
 import { renderVideo } from './render.js';
 import { brollFile } from './broll.js';
-import { detectHook, buildHook, prependHook, HOOK_SECONDS } from './hookRender.js';
+import { detectHook, detectChin, buildHook, prependHook, HOOK_SECONDS } from './hookRender.js';
+import { PRESET } from './core/config.js';
 
 const round = (x) => Math.round(x * 1000) / 1000;
 
@@ -16,7 +17,7 @@ async function renderWithHook({ dir, input, info, hook, signal, onProgress, ...r
   if (!hook) return renderVideo({ dir, input, info, signal, onProgress, ...rest });
   onProgress?.(0);
   await buildHook({ dir, input, info, hook, signal });
-  const stats = await renderVideo({ dir, input, info, signal, ...rest, outputFile: 'body.mp4', voiceFile: 'voice.wav', onProgress: (p) => onProgress?.(0.15 + 0.8 * p) });
+  const stats = await renderVideo({ dir, input, info, signal, ...rest, hookMode: { subtitleY: hook.subtitleY }, outputFile: 'body.mp4', voiceFile: 'voice.wav', onProgress: (p) => onProgress?.(0.15 + 0.8 * p) });
   await prependHook({ dir, bodyFile: path.join(dir, 'body.mp4'), bodyVoice: path.join(dir, 'voice.wav') });
   await fs.rm(path.join(dir, 'body.mp4'), { force: true });
   onProgress?.(1);
@@ -34,7 +35,18 @@ async function planHook({ input, info, options }) {
     starts = d.starts;
   }
   const bodyStart = Number.isFinite(Number(h.bodyStart)) ? Number(h.bodyStart) : Math.max(...starts) + 1;
-  return { hook: { title: String(h.title).trim(), starts, bodyStart, titleY: h.titleY ?? 0.36 }, hookError: null };
+  let subtitleY = Number.isFinite(Number(h.subtitleY)) ? Number(h.subtitleY) : null;
+  if (subtitleY === null) {
+    // a la altura del cuello: debajo del mentón más bajo del video (con el zoom más fuerte), sin tapar la boca
+    try {
+      const f = await detectChin({ input, info, start: bodyStart });
+      if (f.ok) {
+        const z = PRESET.zoom.enabled ? PRESET.zoom.scaleMax : 1;
+        subtitleY = Math.min(0.8, Math.max(0.4, 0.5 + (f.chin - 0.5) * z + 0.045));
+      }
+    } catch {}
+  }
+  return { hook: { title: String(h.title).trim(), starts, bodyStart, subtitleY: subtitleY ?? PRESET.hookSubtitle.centerYPct }, hookError: null };
 }
 export const headCut = (hook) => (hook && hook.bodyStart > 0 ? [{ s: 0, e: hook.bodyStart, head: true }] : []);
 
@@ -50,7 +62,7 @@ export async function processJob({ dir, input, options = {}, music, setStatus, s
   const chunks = await transcribe(wav, dir, options.transcript);
   const wordCard = options.wordCard !== false;
   const manualCuts = headCut(hook);
-  const plan = makePlan({ audio16k: audio, chunks, duration: info.duration, sensitivity: options.sensitivity || 'normal', seed: options.seed || 1, wordCard, maxWords: hook ? 1 : null, manualCuts });
+  const plan = makePlan({ audio16k: audio, chunks, duration: info.duration, sensitivity: hook ? 'gancho' : (options.sensitivity || 'normal'), seed: options.seed || 1, wordCard, maxWords: hook ? 1 : null, manualCuts });
   const project = {
     version: 1, info, options, createdAt: new Date().toISOString(),
     words: plan.words, fillers: plan.fillers, phrases: plan.phrases, cuts: plan.cuts, zoomEvents: plan.zoomEvents, wordCardEvents: plan.wordCardEvents, seed: plan.seed, brollEvents: [],
@@ -87,7 +99,7 @@ export async function rerenderJob({ dir, input, project, music, setStatus, signa
 }
 
 /** Aplica lo que Benjamin cambió en la revisión (palabras quitadas/recuperadas, texto, tiempo de palabras, cortes manuales en la línea de tiempo) y devuelve el project.json nuevo (sin renderizar). */
-export async function editJob({ dir, project, removed, restored = new Set(), edits = {}, times = {}, manualCuts = [], brollEvents = [], sensitivity = project.options?.sensitivity || 'normal' }) {
+export async function editJob({ dir, project, removed, restored = new Set(), edits = {}, times = {}, manualCuts = [], brollEvents = [], sensitivity = project.hook ? 'gancho' : (project.options?.sensitivity || 'normal') }) {
   const buf = await fs.readFile(path.join(dir, 'audio16k.wav'));
   const at = buf.indexOf('data');
   const pcm = buf.subarray(at + 8);
@@ -162,6 +174,7 @@ export async function renderRawVersion({ dir, input, project, music, setStatus, 
 
 /** Recalcula cortes de un proyecto existente sin perder palabras quitadas/recuperadas ni ajustes manuales. */
 export async function strengthenJobCuts({ dir, project, sensitivity = 'fuerte' }) {
+  if (project.hook) sensitivity = 'gancho';
   const removed = new Set(), restored = new Set();
   (project.words || []).forEach((w, i) => {
     if (w.x) removed.add(i);
@@ -179,7 +192,7 @@ export async function updateHookProject({ dir, project, patch }) {
   if (starts.length !== 3 || starts.some((x) => !Number.isFinite(x) || x < 0 || x + 1 > project.info.duration + 0.05)) throw new Error('Los 3 planos deben quedar dentro del video');
   const bodyStart = Number.isFinite(Number(patch.bodyStart)) ? Number(patch.bodyStart) : prev.bodyStart;
   if (!(bodyStart >= 0 && bodyStart < project.info.duration - 1)) throw new Error('El cuerpo debe empezar antes del final del video');
-  const hook = { title, starts, bodyStart, titleY: prev.titleY ?? 0.36 };
+  const hook = { title, starts, bodyStart, subtitleY: prev.subtitleY ?? PRESET.hookSubtitle.centerYPct };
   const removed = new Set(), restored = new Set();
   (project.words || []).forEach((w, i) => {
     if (w.x) removed.add(i);
@@ -188,6 +201,6 @@ export async function updateHookProject({ dir, project, patch }) {
   const others = (project.manualCuts || []).filter((c) => !(c.head || c.s <= 0.001));
   return editJob({
     dir, project: { ...project, hook }, removed, restored, edits: {}, times: {},
-    manualCuts: [...headCut(hook), ...others], brollEvents: project.brollEvents || [], sensitivity: project.options?.sensitivity || 'normal',
+    manualCuts: [...headCut(hook), ...others], brollEvents: project.brollEvents || [], sensitivity: 'gancho',
   }).then((next) => ({ ...next, hook }));
 }

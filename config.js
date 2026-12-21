@@ -28,17 +28,18 @@ export const PRESET = {
 
   // Subtítulo del formato con gancho: una palabra a la vez, blanco, sin caja ni contorno, a ~75% del alto
   hookSubtitle: {
-    fontFamily: 'Montserrat ExtraBold',
-    fontWeight: 400,
-    sizePct: 0.045,
-    tracking: -0.01,
+    fontFamily: 'Inter',                // más parecida a Helvetica Neue Bold entre las fuentes libres
+    fontWeight: 700,
+    sizePct: 68 / 1920,                 // 68 px en 1080 de ancho
+    tracking: 0,
     maxWords: 1,
     maxLines: 1,
     maxWidthPct: 0.9,
-    centerYPct: 0.75,
+    centerYPct: 0.525,                  // a la altura del cuello; se ajusta por video según la cara
     lineHeight: 1.1,
     fill: '#ffffff',
-    shadow: null,
+    shadow: { color: 'rgba(0,0,0,1)', blur: 10 / 68, offsetY: 0 },   // desenfoque 10 px
+    shadowPasses: 2,                    // intensidad 2,0
     pauseBreakSec: 0.6,
   },
 
@@ -72,6 +73,9 @@ export const PRESET = {
     fill: '#ffffff',
     shadow: { color: 'rgba(0,0,0,0.35)', blur: 0.18, offsetY: 0.04 },
   },
+
+  // Color sutil del formato con gancho (igual en gancho y cuerpo; el título queda blanco porque se pinta después)
+  hookGrade: "colorbalance=rs=-0.02:bs=0.03:rm=-0.04:bm=0.05,curves=m='0/0 0.25/0.245 0.5/0.535 0.75/0.79 1/1',eq=saturation=1.05,unsharp=5:5:0.35",
 
   // Tarjetas de palabra a pantalla completa (SOLO formato Talking head, nunca en collage ni b-roll).
   // De vez en cuando, en vez del talking head, se ve un fondo sólido con una palabra grande —

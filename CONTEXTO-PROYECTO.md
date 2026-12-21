@@ -26,8 +26,8 @@ B Edit es el sistema personal de edición automática de videos cortos verticale
 
 - Se subió a la página `/review` con «Subir video con gancho»: un video + título. Si no hay título, se procesa normal (cortes + subtítulos).
 - Gancho de 3 s: 3 planos de 1 s con cortes secos, en orden cerca → de pie → al fondo. Los planos se detectan por el tamaño de la silueta (primera toma estable de cada plano) y se pueden corregir en el panel «Gancho» del video; el cuerpo empieza donde termina el último plano (editable).
-- El título (Montserrat ExtraBold, mayúsculas, recto, hasta 3 líneas) queda DETRÁS de la persona (segmentación de persona local con `models/selfie_segmentation.tflite` vía ai-edge-litert; `hook.py`/`hookRender.js`), con vibración mínima (~8 veces/s) y desaparece al segundo 3.
-- Después del gancho: cortes de silencio/muletillas (última toma en repeticiones), zooms automáticos, tarjetas de palabra y subtítulos de UNA palabra, blancos, sin caja, a ~75 % del alto. Los videos con gancho van sin música.
+- Título (Anton, equivalente libre de Helvetica Neue Condensed Black; mayúsculas, letras de 260 px, borde superior al 15 %, estilo recorte de papel con 4 estados de vibración cada 3 cuadros) DETRÁS de la persona (segmentación local `models/selfie_segmentation.tflite` vía ai-edge-litert; `hook.py`/`hookRender.js`); desaparece al segundo 3. Gancho mudo; color sutil igual en gancho y cuerpo.
+- Después del gancho: cortes de silencio/muletillas (última toma en repeticiones), zooms automáticos, tarjetas de palabra y subtítulos de UNA palabra (Inter Bold 68 px, blancos, sombra difuminada, a la altura del cuello medida con la cara; 52,5 % por defecto). Cortes: -42 dBFS cada 5 ms, 0,05 s de margen, une huecos ≤0,12 s. Sonido -14 LUFS, pico -1,5 dB; sin música. Export CRF 18, AAC 256k.
 - Collage se eliminó (código y datos). «Unir clips» y los formatos Frase + B-roll y Conversación siguen igual.
 
 ## Modo Frase + B-roll

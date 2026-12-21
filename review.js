@@ -98,7 +98,7 @@ button.dng{color:var(--usr)}
 .mtrk .x{color:var(--mut);cursor:pointer}
 .mtrk .x:hover{color:var(--usr)}
 </style></head><body>
-<header><h1>B Edit · Revisión</h1><button id="phraseMode">Frase + B-roll</button><button id="collageMode">Talking head + collage</button><button id="conversacionMode">Conversación</button><button id="refresh">Actualizar</button></header>
+<header><h1>B Edit · Revisión</h1><button id="phraseMode">Frase + B-roll</button><button id="conversacionMode">Conversación</button><button id="refresh">Actualizar</button></header>
 <main id="app"></main>
 <script>
 var TOKEN = '';
@@ -179,6 +179,12 @@ function drawList() {
   var names = { pendiente: 'Pendientes', aprobado: 'Listos', publicado: 'Publicados', eliminado: 'Eliminados' };
   var h = '';
   if (listNotice) { h += '<p class="msg">' + esc(listNotice) + '</p>'; listNotice = ''; }
+  h += '<div class="list-tools" style="margin-bottom:10px"><b>🎬 Subir video con gancho</b>' +
+    '<div class="legend">Un solo video: primero los 3 planos del gancho (cerca, de pie, al fondo) y después el contenido. El sistema detecta los planos solo; el título queda detrás de ti. Si no escribes título, se procesa sin gancho.</div>' +
+    '<input type="file" id="hookFile" accept="video/*" style="display:none">' +
+    '<input type="text" id="hookTitle" maxlength="80" placeholder="Título del gancho (ej: Así edito mis videos con IA)" style="width:100%;max-width:420px;margin:6px 0"> ' +
+    '<button id="hookPick">Elegir video…</button> <button class="pri" id="hookSend" disabled>Enviar</button>' +
+    '<span class="msg" id="hookStatus"></span></div>';
   h += '<div class="list-tools" style="margin-bottom:10px"><b>🎬 Unir clips en un video nuevo</b>' +
     '<div class="legend">Si grabaste la misma toma en varios clips (cortaste y seguiste grabando), adjúntalos aquí en orden: se pegan uno después del otro, sin nada entre medio, y se procesan como un solo video de Talking Head.</div>' +
     '<input type="file" id="multiFiles" accept="video/*" multiple style="display:none">' +
@@ -250,6 +256,24 @@ function drawList() {
       btn.onclick = function () { multiFiles.splice(+btn.getAttribute('data-rm'), 1); renderMultiList(); };
     });
   }
+  var hkInput = document.getElementById('hookFile'), hkPick = document.getElementById('hookPick'), hkSend = document.getElementById('hookSend'), hkStatus = document.getElementById('hookStatus'), hkTitle = document.getElementById('hookTitle');
+  var hkFile = null;
+  hkPick.onclick = function () { hkInput.click(); };
+  hkInput.onchange = function () { hkFile = hkInput.files[0] || null; hkSend.disabled = !hkFile; hkStatus.textContent = hkFile ? ' ' + hkFile.name : ''; };
+  hkSend.onclick = function () {
+    if (!hkFile) return;
+    hkSend.disabled = true; hkPick.disabled = true; hkStatus.textContent = ' Subiendo…';
+    var fd = new FormData();
+    var title = hkTitle.value.trim();
+    fd.append('options', JSON.stringify(title ? { hook: { title: title } } : {}));
+    fd.append('video', hkFile, hkFile.name);
+    api('/jobs', { method: 'POST', body: fd }).then(function () {
+      hkFile = null; tab = 'pendiente'; listNotice = 'Video en cola para procesar.'; showList();
+    }).catch(function (e) {
+      hkStatus.textContent = ''; hkSend.disabled = false; hkPick.disabled = false;
+      alert('No se pudo subir: ' + e.message);
+    });
+  };
   renderMultiList();
   mfPick.onclick = function () { mfInput.click(); };
   mfInput.onchange = function () { multiFiles = Array.prototype.slice.call(mfInput.files); renderMultiList(); };
@@ -324,6 +348,18 @@ function render(d) {
   } else {
     h += '<p class="msg">Este video es de una versión anterior: se puede ver y aprobar, pero no editar palabras.</p>';
   }
+  if (d.hook && st !== 'eliminado') {
+    h += '<div class="music"><div class="mhead"><b>🎯 Gancho</b></div>' +
+      '<div class="legend" style="margin:6px 0">Segundo (del video original) donde empieza cada plano de 1 s. Si el detector se equivocó, corrígelos y regenera.</div>' +
+      '<input type="text" id="hkTitle" maxlength="80" value="' + esc(d.hook.title) + '" style="width:100%;margin-bottom:6px">' +
+      '<div class="legend" style="margin:0">Cerca <input type="number" id="hk0" step="0.05" min="0" style="width:70px" value="' + d.hook.starts[0] + '"> ' +
+      'De pie <input type="number" id="hk1" step="0.05" min="0" style="width:70px" value="' + d.hook.starts[1] + '"> ' +
+      'Fondo <input type="number" id="hk2" step="0.05" min="0" style="width:70px" value="' + d.hook.starts[2] + '"> ' +
+      'Cuerpo desde <input type="number" id="hkBody" step="0.05" min="0" style="width:70px" value="' + d.hook.bodyStart + '"></div>' +
+      '<div class="bar" style="margin-top:8px"><button id="hkApply">Regenerar gancho</button><span class="msg" id="hkInfo"></span></div></div>';
+  } else if (d.hookError) {
+    h += '<p class="msg">No se pudo armar el gancho (' + esc(d.hookError) + '): el video se procesó sin gancho.</p>';
+  }
   h += '<div class="music"><div class="mhead"><b>🎵 Música</b><button id="mUp">Subir canción</button></div>' +
     '<input type="file" id="mFile" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.flac,video/mp4,video/quicktime,.mov" style="display:none">' +
     '<div class="legend" style="margin:6px 0 0">Click en una pista para aplicarla al toque (queda de fondo, bajo volumen, sin tapar tu voz). Dale play al video para escucharla ya mezclada. ★ = predeterminada para videos nuevos.</div>' +
@@ -331,7 +367,6 @@ function render(d) {
   h += '<div class="bar">';
   if (st !== 'eliminado' && d.editable) h += '<button id="recutJob">✂ Cortes más fuertes</button>';
   if (st !== 'eliminado' && d.editable && (!d.raw || d.raw.status !== 'procesando')) h += '<button id="rawJob">🎬 Versión cruda (sin subtítulo)</button>';
-  if (st !== 'eliminado') h += '<button id="sendCollage">➡️ Enviar a Talking Head + Collage</button>';
   if (d.editable) h += '<button class="pri" id="apply" disabled>Aplicar cambios</button>';
   if (st === 'pendiente') h += '<button id="approve">Aprobar ✔</button><button class="dng" id="del">Eliminar</button>';
   else if (st === 'aprobado') h += '<button class="pri" id="publish">Marcar como publicado</button><button id="restore">Devolver a pendientes</button><button class="dng" id="del">Eliminar</button>';
@@ -376,6 +411,14 @@ function render(d) {
       .then(function () { openJob(cur); })
       .catch(function (e) { wct.disabled = false; alert('No se pudo cambiar: ' + e.message); openJob(cur); });
   };
+  var hkA = document.getElementById('hkApply');
+  if (hkA) hkA.onclick = function () {
+    if (dirty && !confirm('Tienes cambios sin aplicar que se perderán al regenerar el gancho. ¿Continuar?')) return;
+    var num = function (id) { return Number(document.getElementById(id).value); };
+    hkA.disabled = true; hkA.textContent = 'Enviando…';
+    api('/jobs/' + cur + '/hook', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: document.getElementById('hkTitle').value, starts: [num('hk0'), num('hk1'), num('hk2')], bodyStart: num('hkBody') }) })
+      .then(function () { openJob(cur); }).catch(function (e) { alert(e.message); hkA.disabled = false; hkA.textContent = 'Regenerar gancho'; });
+  };
   var rc = document.getElementById('recutJob');
   if (rc) rc.onclick = function () {
     if (!confirm('Se recalcularán los cortes de este video con el perfil más estricto (menos espacios vacíos) y se volverá a renderizar. ¿Continuar?')) return;
@@ -400,17 +443,6 @@ function render(d) {
       });
     }, 3000);
   }
-  var sc = document.getElementById('sendCollage');
-  if (sc) sc.onclick = function () {
-    if (!confirm('¿Enviar el video original (sin cortes) a Talking Head + Collage? Se crea un borrador nuevo allí; este video no se toca.')) return;
-    sc.disabled = true; sc.textContent = 'Enviando…';
-    api('/jobs/' + cur + '/send-to-collage', { method: 'POST' }).then(function () {
-      sc.textContent = 'Enviado ✔ — revísalo en Talking Head + Collage';
-    }).catch(function (e) {
-      sc.disabled = false; sc.textContent = '➡️ Enviar a Talking Head + Collage';
-      alert('No se pudo enviar: ' + e.message);
-    });
-  };
 }
 
 function drawBrollSection() {
@@ -760,7 +792,6 @@ function apply() {
     .catch(function (e) { document.getElementById('info').textContent = 'Error: ' + e.message; btn.disabled = false; });
 }
 document.getElementById('phraseMode').onclick = function () { window.location.href = '/phrase-broll'; };
-document.getElementById('collageMode').onclick = function () { window.location.href = '/collage'; };
 document.getElementById('conversacionMode').onclick = function () { window.location.href = '/conversacion'; };
 document.getElementById('refresh').onclick = function () { cur ? openJob(cur) : showList(); };
 showList();

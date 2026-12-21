@@ -6,8 +6,37 @@ import { makePlan, replan, editPlan } from './core/plan.js';
 import { keepFromCuts } from './core/cuts.js';
 import { renderVideo } from './render.js';
 import { brollFile } from './broll.js';
+import { detectHook, buildHook, prependHook, HOOK_SECONDS } from './hookRender.js';
 
 const round = (x) => Math.round(x * 1000) / 1000;
+
+/** Render del cuerpo (+ gancho delante si el proyecto lo tiene). Con gancho, el cuerpo se
+ * renderiza aparte (body.mp4) y luego se pega: gancho 3 s + cuerpo = final.mp4. */
+async function renderWithHook({ dir, input, info, hook, signal, onProgress, ...rest }) {
+  if (!hook) return renderVideo({ dir, input, info, signal, onProgress, ...rest });
+  onProgress?.(0);
+  await buildHook({ dir, input, info, hook, signal });
+  const stats = await renderVideo({ dir, input, info, signal, ...rest, outputFile: 'body.mp4', voiceFile: 'voice.wav', onProgress: (p) => onProgress?.(0.15 + 0.8 * p) });
+  await prependHook({ dir, bodyFile: path.join(dir, 'body.mp4'), bodyVoice: path.join(dir, 'voice.wav') });
+  await fs.rm(path.join(dir, 'body.mp4'), { force: true });
+  onProgress?.(1);
+  return { ...stats, file: path.join(dir, 'final.mp4'), duration: stats.duration + HOOK_SECONDS, frames: stats.frames + HOOK_SECONDS * 30, hook: true };
+}
+
+/** Opciones del gancho: planos a mano o detectados, y desde dónde empieza el cuerpo. */
+async function planHook({ input, info, options }) {
+  const h = options.hook;
+  if (!h || !String(h.title || '').trim()) return { hook: null };
+  let starts = Array.isArray(h.starts) && h.starts.length === 3 ? h.starts.map(Number) : null;
+  if (!starts) {
+    const d = await detectHook({ input, info });
+    if (!d.ok) return { hook: null, hookError: d.reason };
+    starts = d.starts;
+  }
+  const bodyStart = Number.isFinite(Number(h.bodyStart)) ? Number(h.bodyStart) : Math.max(...starts) + 1;
+  return { hook: { title: String(h.title).trim(), starts, bodyStart, titleY: h.titleY ?? 0.36 }, hookError: null };
+}
+export const headCut = (hook) => (hook && hook.bodyStart > 0 ? [{ s: 0, e: hook.bodyStart, head: true }] : []);
 
 /** Edición automática completa: transcribir → plan → project.json → render. */
 export async function processJob({ dir, input, options = {}, music, setStatus, signal }) {
@@ -16,18 +45,21 @@ export async function processJob({ dir, input, options = {}, music, setStatus, s
   setStatus('analizando', 0.02);
   const wav = path.join(dir, 'audio16k.wav');
   const audio = await extractAudio16k(input, info, wav);
+  const { hook, hookError } = await planHook({ input, info, options });
   setStatus('transcribiendo', 0.05);
   const chunks = await transcribe(wav, dir, options.transcript);
   const wordCard = options.wordCard !== false;
-  const plan = makePlan({ audio16k: audio, chunks, duration: info.duration, sensitivity: options.sensitivity || 'normal', seed: options.seed || 1, wordCard });
+  const manualCuts = headCut(hook);
+  const plan = makePlan({ audio16k: audio, chunks, duration: info.duration, sensitivity: options.sensitivity || 'normal', seed: options.seed || 1, wordCard, maxWords: hook ? 1 : null, manualCuts });
   const project = {
     version: 1, info, options, createdAt: new Date().toISOString(),
     words: plan.words, fillers: plan.fillers, phrases: plan.phrases, cuts: plan.cuts, zoomEvents: plan.zoomEvents, wordCardEvents: plan.wordCardEvents, seed: plan.seed, brollEvents: [],
+    ...(hook ? { hook, manualCuts: plan.manualCuts } : {}), ...(hookError ? { hookError } : {}),
   };
   await fs.writeFile(path.join(dir, 'project.json'), JSON.stringify(project, (k, v) => (typeof v === 'number' ? round(v) : v), 1));
   setStatus('renderizando', 0.1);
-  const stats = await renderVideo({ dir, input, info, plan, music, signal, onProgress: (p) => setStatus('renderizando', 0.1 + 0.9 * p) });
-  return { ...stats, phrases: plan.phrases.length, cuts: plan.cuts.length, zooms: plan.zoomEvents.length, musicName: music?.name || null };
+  const stats = await renderWithHook({ dir, input, info, hook, plan, music: hook ? null : music, signal, onProgress: (p) => setStatus('renderizando', 0.1 + 0.9 * p) });
+  return { ...stats, phrases: plan.phrases.length, cuts: plan.cuts.length, zooms: plan.zoomEvents.length, musicName: hook ? null : music?.name || null, ...(hookError ? { hookError } : {}) };
 }
 
 /** Re-render con un project.json revisado (textos, cortes, zooms editados). */
@@ -48,9 +80,10 @@ export async function rerenderJob({ dir, input, project, music, setStatus, signa
     if (!file) throw new Error('No se encontró un clip B-roll aprobado');
     brollEvents.push({ ...event, file });
   }
-  const stats = await renderVideo({ dir, input, info, plan, music, brollEvents, signal, onProgress: (p) => setStatus('renderizando', 0.02 + 0.98 * p) });
+  const hook = project.hook || null;
+  const stats = await renderWithHook({ dir, input, info, hook, plan, music: hook ? null : music, brollEvents, signal, onProgress: (p) => setStatus('renderizando', 0.02 + 0.98 * p) });
   await fs.writeFile(path.join(dir, 'project.json'), JSON.stringify(merged, (k, v) => (typeof v === 'number' ? round(v) : v), 1));
-  return { ...stats, phrases: plan.phrases.length, cuts: plan.cuts.length, zooms: plan.zoomEvents.length, musicName: music?.name || null };
+  return { ...stats, phrases: plan.phrases.length, cuts: plan.cuts.length, zooms: plan.zoomEvents.length, musicName: hook ? null : music?.name || null };
 }
 
 /** Aplica lo que Benjamin cambió en la revisión (palabras quitadas/recuperadas, texto, tiempo de palabras, cortes manuales en la línea de tiempo) y devuelve el project.json nuevo (sin renderizar). */
@@ -64,7 +97,7 @@ export async function editJob({ dir, project, removed, restored = new Set(), edi
   const plan = editPlan({
     audio16k: audio, words: project.words, fillers: project.fillers || [], duration: project.info.duration,
     sensitivity, seed: project.seed || 1, removed: new Set(removed), restored: new Set(restored), edits, times, manualCuts,
-    wordCard: project.options?.wordCard !== false,
+    wordCard: project.options?.wordCard !== false, maxWords: project.hook ? 1 : null,
   });
   return { ...project, options: { ...project.options, sensitivity }, words: plan.words, phrases: plan.phrases, cuts: plan.cuts, zoomEvents: plan.zoomEvents, wordCardEvents: plan.wordCardEvents, manualCuts: plan.manualCuts, brollEvents };
 }
@@ -135,4 +168,26 @@ export async function strengthenJobCuts({ dir, project, sensitivity = 'fuerte' }
     if (w.k && !w.x) restored.add(i);
   });
   return editJob({ dir, project, removed, restored, edits: {}, times: {}, manualCuts: project.manualCuts || [], brollEvents: project.brollEvents || [], sensitivity });
+}
+
+/** Cambia el gancho de un video ya procesado (título, segundo de cada plano, desde dónde empieza el cuerpo) y devuelve el project.json nuevo (sin renderizar). */
+export async function updateHookProject({ dir, project, patch }) {
+  const prev = project.hook || { title: '', starts: [0, 1, 2], bodyStart: 0, titleY: 0.36 };
+  const title = String(patch.title ?? prev.title).trim();
+  if (!title) throw new Error('Escribe el título del gancho');
+  const starts = (patch.starts ?? prev.starts).map(Number);
+  if (starts.length !== 3 || starts.some((x) => !Number.isFinite(x) || x < 0 || x + 1 > project.info.duration + 0.05)) throw new Error('Los 3 planos deben quedar dentro del video');
+  const bodyStart = Number.isFinite(Number(patch.bodyStart)) ? Number(patch.bodyStart) : prev.bodyStart;
+  if (!(bodyStart >= 0 && bodyStart < project.info.duration - 1)) throw new Error('El cuerpo debe empezar antes del final del video');
+  const hook = { title, starts, bodyStart, titleY: prev.titleY ?? 0.36 };
+  const removed = new Set(), restored = new Set();
+  (project.words || []).forEach((w, i) => {
+    if (w.x) removed.add(i);
+    if (w.k && !w.x) restored.add(i);
+  });
+  const others = (project.manualCuts || []).filter((c) => !(c.head || c.s <= 0.001));
+  return editJob({
+    dir, project: { ...project, hook }, removed, restored, edits: {}, times: {},
+    manualCuts: [...headCut(hook), ...others], brollEvents: project.brollEvents || [], sensitivity: project.options?.sensitivity || 'normal',
+  }).then((next) => ({ ...next, hook }));
 }

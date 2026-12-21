@@ -78,7 +78,7 @@ function videoGraph(info, q, zooms, brollEvents = [], firstBrollInput = 4) {
   return graph;
 }
 
-async function buildVoice(dir, input, info, q, voice = path.join(dir, 'voice.wav')) {
+export async function buildVoice(dir, input, info, q, voice = path.join(dir, 'voice.wav')) {
   const outDur = q.frames / FPS;
   const align = alignFilter(info);
   const pre = path.join(dir, `${path.basename(voice, '.wav')}_pre.wav`);
@@ -109,6 +109,10 @@ async function buildVoice(dir, input, info, q, voice = path.join(dir, 'voice.wav
   args.push('-filter_complex', graph, '-map', '[a]', '-ar', '48000', '-c:a', 'pcm_f32le', pre);
   await run('ffmpeg', args);
   const m = await measureLoudnorm(pre);
+  if (!Number.isFinite(Number(m.input_i))) {   // tramo en silencio total: no hay nada que normalizar
+    await run('ffmpeg', ['-y', '-v', 'error', '-i', pre, '-ar', '48000', '-c:a', 'pcm_f32le', voice]);
+    return { voice, outDur, measured: m };
+  }
   const ln = `loudnorm=I=-14:TP=-1:LRA=11:measured_I=${m.input_i}:measured_TP=${m.input_tp}:measured_LRA=${m.input_lra}:measured_thresh=${m.input_thresh}:offset=${m.target_offset}:linear=true`;
   await run('ffmpeg', ['-y', '-v', 'error', '-i', pre, '-af', `${ln},aresample=48000,aformat=channel_layouts=stereo,alimiter=limit=0.89:level=disabled`, '-ar', '48000', '-c:a', 'pcm_f32le', voice]);
   return { voice, outDur, measured: m };
@@ -253,6 +257,7 @@ export async function applyMusicOnly({ dir, outDur, music }) {
   const finalPath = path.join(dir, 'final.mp4');
   const tmp = path.join(dir, `final_tmp_${Date.now()}.mp4`);
   try { await fs.access(voice); } catch { throw new Error('Este video no tiene un render previo del que partir'); }
+  try { await fs.access(path.join(dir, 'hook.mp4')); throw new Error('Los videos con gancho van sin música'); } catch (e) { if (e.message.startsWith('Los videos')) throw e; }
   // inputs: [0]=final.mp4 (solo usamos su video), [1]=voice.wav, [2]=música (si hay)
   const { filter: audioFilter, musicArgs } = await musicAudioFilter(music, outDur, '1:a', 2);
   const args = [

@@ -26,6 +26,22 @@ export const PRESET = {
     pauseBreakSec: 0.6,            // una pausa más larga corta la frase
   },
 
+  // Subtítulo del formato con gancho: una palabra a la vez, blanco, sin caja ni contorno, a ~75% del alto
+  hookSubtitle: {
+    fontFamily: 'Montserrat ExtraBold',
+    fontWeight: 400,
+    sizePct: 0.045,
+    tracking: -0.01,
+    maxWords: 1,
+    maxLines: 1,
+    maxWidthPct: 0.9,
+    centerYPct: 0.75,
+    lineHeight: 1.1,
+    fill: '#ffffff',
+    shadow: null,
+    pauseBreakSec: 0.6,
+  },
+
   // Subtítulo de apoyo: pequeño, secundario, se arrastra donde quieras (mismo tiempo que su frase)
   support: {
     fontFamily: 'Inter',

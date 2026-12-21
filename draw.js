@@ -17,6 +17,7 @@ function setTracking(c, tracking, px) {
   if ('letterSpacing' in c) c.letterSpacing = `${(tracking * px).toFixed(2)}px`;
 }
 function applyShadow(c, sh, px) {
+  if (!sh) return;
   c.shadowColor = sh.color;
   c.shadowBlur = px * sh.blur;
   c.shadowOffsetY = px * sh.offsetY;
@@ -224,7 +225,8 @@ export function drawOverlay(c, W, H, t, phrases) {
     // dos personas y no hay subtítulo para ese tramo). Los demás formatos nunca setean `fill`.
     const p = ps[bi];
     const pos = p.kind === 'dest' ? p.posBase : p.pos;
-    const style = p.fill ? { ...PRESET.subtitle, fill: p.fill } : PRESET.subtitle;
+    const base = p.style === 'palabra' ? PRESET.hookSubtitle : PRESET.subtitle;
+    const style = p.fill ? { ...base, fill: p.fill } : base;
     drawSubtitle(c, W, H, plainText(p.text), style, pos); drew = true;
   }
   for (const i of apoyos) { drawSubtitle(c, W, H, plainText(ps[i].text), PRESET.support, ps[i].pos); drew = true; }

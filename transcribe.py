@@ -6,7 +6,7 @@ import json, os, sys
 def main():
     wav, out = sys.argv[1], sys.argv[2]
     from faster_whisper import WhisperModel
-    size = os.environ.get("WHISPER_MODEL", "small")
+    size = os.environ.get("WHISPER_MODEL", "medium")
     threads = int(os.environ.get("WHISPER_THREADS", "0"))
     model = WhisperModel(size, device="cpu", compute_type=os.environ.get("WHISPER_COMPUTE", "int8"),
                          cpu_threads=threads, download_root=os.environ.get("WHISPER_CACHE", "/data/models"))

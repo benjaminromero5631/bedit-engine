@@ -12,7 +12,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import Busboy from 'busboy';
-import { initDirs, createJob, updateJob, enqueue, cancelJob, readJob, recover, cleanup, listMusic, musicByName, getDefaultMusic, setDefaultMusic, pickMusic, pickWordCardDefault, push, notifyPhone, countPendingApprovals, JOBS, MUSIC, BROLL } from './jobs.js';
+import { fireApproveHook, initDirs, createJob, updateJob, enqueue, cancelJob, readJob, recover, cleanup, listMusic, musicByName, getDefaultMusic, setDefaultMusic, pickMusic, pickWordCardDefault, push, notifyPhone, countPendingApprovals, JOBS, MUSIC, BROLL } from './jobs.js';
 import { addBroll, brollFile, deleteBroll, listBroll, suggestBroll } from './broll.js';
 import { initPhraseBroll, listPhraseClips, phraseClipFile, addPhraseClip, phraseFileDigest, updatePhraseClipTags, updatePhraseClipTagsBatch, deletePhraseClip, createPhraseDraft, listPhraseDrafts, getPhraseDraft, phraseDraftBaseFile, editPhraseDraft, editQueuedPhrase, applyPhraseDraftMusic, applyPhraseDraftTypography, regeneratePhraseDraft, setPhraseDraftState, removePhraseDraft, phraseDraftFile } from './phraseBroll.js';
 import { initConversacion, listConversacionSources, getConversacionSource, conversacionCleanFile, conversacionClipFile, createConversacionSource, addConversacionClip, updateConversacionClip, removeConversacionClip, swapConversacionSpeakerColors, setConversacionPhraseSpeaker, startConversacionClipsRender, setConversacionClipState, removeConversacionSource, countConversacionPendingApprovals } from './conversacion.js';
@@ -125,11 +125,21 @@ function streamFile(req, res, file, type, name, disposition = 'attachment') {
   }
 }
 
-async function fireApproveHook(id, job) {
-  const hook = process.env.APPROVE_WEBHOOK;
-  if (!hook) return;
-  try { await fetch(hook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, name: job.name, resultUrl: `/jobs/${id}/result` }), signal: AbortSignal.timeout(15000) }); }
-  catch (e) { console.error('approve webhook falló', e.message); }
+/** Con gancho, el video que se revisa es la vista previa 720p: al aprobar se exporta en máxima calidad y recién ahí se avisa. */
+async function approveJob(id, job, extra = {}) {
+  if (job.stats?.quality === 'preview') {
+    let project;
+    try { project = JSON.parse(await fsp.readFile(path.join(JOBS, id, 'project.json'), 'utf8')); }
+    catch { project = null; }
+    if (project?.hook) {
+      await updateJob(id, { ...extra, approved: true, pendingHook: true, options: { ...job.options, finalRender: true } });
+      await enqueue(id, 'rerender', project);
+      return 'exportando';
+    }
+  }
+  await updateJob(id, { ...extra, approved: true });
+  await fireApproveHook(id, job);
+  return 'aprobado';
 }
 
 const safeName = (s) => String(s || 'video').replace(/\.[^.]+$/, '').replace(/[^\w\-. áéíóúñÁÉÍÓÚÑ]/g, '_').slice(0, 80);
@@ -785,15 +795,14 @@ const server = http.createServer(async (req, res) => {
         const st = body.state;
         if (!['pendiente', 'aprobado', 'publicado', 'eliminado'].includes(st)) return send(res, 400, { error: 'Estado no válido' });
         if (['aprobado', 'publicado'].includes(st) && job.status !== 'listo') return send(res, 409, { error: 'Aún no está listo' });
+        if (st === 'aprobado') { const r = await approveJob(id, job, { published: false, deleted: false }); return send(res, 200, { ok: true, state: st, exporting: r === 'exportando' }); }
         await updateJob(id, { approved: ['aprobado', 'publicado'].includes(st), published: st === 'publicado', deleted: st === 'eliminado' });
-        if (st === 'aprobado') await fireApproveHook(id, job);
         return send(res, 200, { ok: true, state: st });
       }
       if (sub === 'approve' && req.method === 'POST') {
         if (job.status !== 'listo') return send(res, 409, { error: 'Aún no está listo' });
-        await updateJob(id, { approved: true, published: false });
-        await fireApproveHook(id, job);
-        return send(res, 200, { ok: true });
+        const r = await approveJob(id, job, { published: false });
+        return send(res, 200, { ok: true, exporting: r === 'exportando' });
       }
       if (sub === 'envelope' && req.method === 'GET') {
         let buf;

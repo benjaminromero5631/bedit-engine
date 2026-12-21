@@ -151,7 +151,10 @@ export async function renderVideo({ dir, input, info, plan, music, brollEvents =
     throw Object.assign(new Error('Render cancelado'), { name: 'AbortError' });
   }
   const firstBrollInput = 3 + (musicArgs.length ? 1 : 0);
-  const graph = [...videoGraph(info, q, plan.zoomEvents, brollEvents, firstBrollInput, hookMode ? PRESET.hookGrade : ''), audioFilter].join(';');
+  const preview = !!hookMode?.preview;          // vista previa 720x1280 rápida; la exportación va a máxima calidad
+  const vg = videoGraph(info, q, plan.zoomEvents, brollEvents, firstBrollInput, hookMode ? PRESET.hookGrade : '');
+  if (preview) vg.push('[vout]scale=720:1280:flags=bicubic,format=yuv420p[vsm]');
+  const graph = [...vg, audioFilter].join(';');
   const script = path.join(dir, 'video.graph');
   await fs.writeFile(script, graph);
 
@@ -162,11 +165,11 @@ export async function renderVideo({ dir, input, info, plan, music, brollEvents =
     '-i', voice, ...musicArgs,
     ...brollEvents.flatMap((event) => ['-stream_loop', '-1', '-i', event.file]),
     '-filter_complex', graph,
-    '-map', '[vout]', '-map', '[aout]',
-    '-c:v', 'libx264', '-preset', process.env.X264_PRESET || 'slow', '-crf', hookMode ? '18' : (process.env.X264_CRF || '17'),
+    '-map', preview ? '[vsm]' : '[vout]', '-map', '[aout]',
+    '-c:v', 'libx264', '-preset', preview ? 'veryfast' : (hookMode ? 'slower' : (process.env.X264_PRESET || 'slow')), '-crf', preview ? '23' : (hookMode ? '12' : (process.env.X264_CRF || '17')),
     '-profile:v', 'high', '-level', '4.2', '-pix_fmt', 'yuv420p', '-r', String(FPS), '-g', '60',
     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
-    '-c:a', 'aac', '-b:a', hookMode ? '256k' : '192k', '-ar', '48000',
+    '-c:a', 'aac', '-b:a', preview ? '192k' : (hookMode ? '320k' : '192k'), '-ar', '48000',
     '-t', f4(outDur), '-movflags', '+faststart', out,
   ];
   const thr = process.env.THREADS ? ['-filter_complex_threads', process.env.THREADS] : [];

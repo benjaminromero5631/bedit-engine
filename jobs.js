@@ -41,6 +41,14 @@ export async function updateJob(id, patch) {
   return job;
 }
 
+/** Aviso de aprobado (webhook de n8n → Drive). Con gancho se manda recién cuando termina la exportación final. */
+export async function fireApproveHook(id, job) {
+  const hook = process.env.APPROVE_WEBHOOK;
+  if (!hook) return;
+  try { await fetch(hook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, name: job.name, resultUrl: `/jobs/${id}/result` }), signal: AbortSignal.timeout(15000) }); }
+  catch (e) { console.error('approve webhook falló', e.message); }
+}
+
 export async function enqueue(id, kind = 'process', project = null) {
   const job = await readJob(id);
   job.kind = kind;
@@ -226,7 +234,7 @@ async function pump() {
       let stats;
       if (job.kind === 'rerender') {
         const project = JSON.parse(await fs.readFile(path.join(dir, 'project_in.json'), 'utf8'));
-        stats = await rerenderJob({ dir, input, project, music, setStatus, signal: controller.signal });
+        stats = await rerenderJob({ dir, input, project, music, setStatus, signal: controller.signal, quality: job.options.finalRender ? 'final' : 'preview' });
       } else if (job.kind === 'raw') {
         const project = JSON.parse(await fs.readFile(path.join(dir, 'project.json'), 'utf8'));
         stats = await renderRawVersion({ dir, input, project, music, setStatus, signal: controller.signal });
@@ -243,6 +251,10 @@ async function pump() {
         job.raw = { status: 'listo', error: null, stats, updatedAt: new Date().toISOString() };
       } else {
         job.stats = stats; job.status = 'listo'; job.progress = 1; job.error = null;
+        if (stats.quality === 'final' && job.options.finalRender) {     // exportación final terminada: ahora sí se avisa y pasa a Drive
+          job.options = { ...job.options, finalRender: false };
+          if (job.pendingHook) { job.pendingHook = false; fireApproveHook(id, job).catch(() => {}); }
+        }
         job.lastRenderCancelled = false;
         delete job.stats.file;
       }

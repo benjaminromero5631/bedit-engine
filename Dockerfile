@@ -25,7 +25,7 @@ COPY models/ ./models/
 ENV NODE_ENV=production \
     DATA_DIR=/data \
     PORT=8080 \
-    WHISPER_MODEL=small \
+    WHISPER_MODEL=medium \
     X264_PRESET=slow \
     X264_CRF=17
 

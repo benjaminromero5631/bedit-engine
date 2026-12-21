@@ -13,15 +13,16 @@ const round = (x) => Math.round(x * 1000) / 1000;
 
 /** Render del cuerpo (+ gancho delante si el proyecto lo tiene). Con gancho, el cuerpo se
  * renderiza aparte (body.mp4) y luego se pega: gancho 3 s + cuerpo = final.mp4. */
-async function renderWithHook({ dir, input, info, hook, signal, onProgress, ...rest }) {
+async function renderWithHook({ dir, input, info, hook, signal, onProgress, quality = 'preview', ...rest }) {
   if (!hook) return renderVideo({ dir, input, info, signal, onProgress, ...rest });
   onProgress?.(0);
-  await buildHook({ dir, input, info, hook, signal });
-  const stats = await renderVideo({ dir, input, info, signal, ...rest, hookMode: { subtitleY: hook.subtitleY }, outputFile: 'body.mp4', voiceFile: 'voice.wav', onProgress: (p) => onProgress?.(0.15 + 0.8 * p) });
-  await prependHook({ dir, bodyFile: path.join(dir, 'body.mp4'), bodyVoice: path.join(dir, 'voice.wav') });
+  const preview = quality !== 'final';
+  await buildHook({ dir, input, info, hook, signal, preview });
+  const stats = await renderVideo({ dir, input, info, signal, ...rest, hookMode: { subtitleY: hook.subtitleY, preview }, outputFile: 'body.mp4', voiceFile: 'voice.wav', onProgress: (p) => onProgress?.(0.15 + 0.8 * p) });
+  await prependHook({ dir, bodyFile: path.join(dir, 'body.mp4'), bodyVoice: path.join(dir, 'voice.wav'), audioK: preview ? '192k' : '320k' });
   await fs.rm(path.join(dir, 'body.mp4'), { force: true });
   onProgress?.(1);
-  return { ...stats, file: path.join(dir, 'final.mp4'), duration: stats.duration + HOOK_SECONDS, frames: stats.frames + HOOK_SECONDS * 30, hook: true };
+  return { ...stats, file: path.join(dir, 'final.mp4'), duration: stats.duration + HOOK_SECONDS, frames: stats.frames + HOOK_SECONDS * 30, hook: true, quality: preview ? 'preview' : 'final' };
 }
 
 /** Opciones del gancho: planos a mano o detectados, y desde dónde empieza el cuerpo. */
@@ -75,7 +76,7 @@ export async function processJob({ dir, input, options = {}, music, setStatus, s
 }
 
 /** Re-render con un project.json revisado (textos, cortes, zooms editados). */
-export async function rerenderJob({ dir, input, project, music, setStatus, signal }) {
+export async function rerenderJob({ dir, input, project, music, setStatus, signal, quality = 'preview' }) {
   const info = project.info || (await probe(input));
   setStatus('renderizando', 0.02);
   const wordCard = project.options?.wordCard !== false;
@@ -93,7 +94,7 @@ export async function rerenderJob({ dir, input, project, music, setStatus, signa
     brollEvents.push({ ...event, file });
   }
   const hook = project.hook || null;
-  const stats = await renderWithHook({ dir, input, info, hook, plan, music: hook ? null : music, brollEvents, signal, onProgress: (p) => setStatus('renderizando', 0.02 + 0.98 * p) });
+  const stats = await renderWithHook({ dir, input, info, hook, plan, music: hook ? null : music, brollEvents, signal, quality, onProgress: (p) => setStatus('renderizando', 0.02 + 0.98 * p) });
   await fs.writeFile(path.join(dir, 'project.json'), JSON.stringify(merged, (k, v) => (typeof v === 'number' ? round(v) : v), 1));
   return { ...stats, phrases: plan.phrases.length, cuts: plan.cuts.length, zooms: plan.zoomEvents.length, musicName: hook ? null : music?.name || null };
 }

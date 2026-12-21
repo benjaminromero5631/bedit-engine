@@ -205,7 +205,8 @@ def render(a):
     layers = title_layers(plan['title'], a.font, plan.get('seed', 7))
     enc = subprocess.Popen(
         ['ffmpeg', '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-',
-         '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-profile:v', 'high', '-level', '4.2', '-pix_fmt', 'yuv420p', '-r', str(FPS), '-g', '60',
+         *(['-vf', f'scale={a.out_w}:{a.out_h}:flags=bicubic'] if a.out_w != W else []),
+         '-c:v', 'libx264', '-preset', a.preset, '-crf', str(a.crf), '-profile:v', 'high', '-level', '4.2', '-pix_fmt', 'yuv420p', '-r', str(FPS), '-g', '60',
          '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', a.out],
         stdin=subprocess.PIPE)
     k = 0
@@ -240,6 +241,10 @@ if __name__ == '__main__':
     ap.add_argument('--plan')
     ap.add_argument('--font')
     ap.add_argument('--out')
+    ap.add_argument('--out-w', dest='out_w', type=int, default=W)
+    ap.add_argument('--out-h', dest='out_h', type=int, default=H)
+    ap.add_argument('--crf', type=int, default=12)
+    ap.add_argument('--preset', default='slower')
     a = ap.parse_args()
     if a.cmd == 'detect':
         print(json.dumps(detect(a)))

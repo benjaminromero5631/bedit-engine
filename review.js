@@ -350,7 +350,7 @@ function render(d) {
   }
   if (d.hook && st !== 'eliminado') {
     h += '<div class="music"><div class="mhead"><b>🎯 Gancho</b></div>' +
-      '<div class="legend" style="margin:6px 0">Segundo (del video original) donde empieza cada plano de 1 s. Si el detector se equivocó, corrígelos y regenera.</div>' +
+      '<div class="legend" style="margin:6px 0">Segundo (del video original) donde empieza cada plano de 1 s. Si el detector se equivocó, corrígelos y regenera. Lo que ves es la vista previa (720p): al aprobar se exporta en máxima calidad.</div>' +
       '<textarea id="hkTitle" rows="2" maxlength="120" style="width:100%;margin-bottom:6px">' + esc(d.hook.title) + '</textarea>' +
       '<div class="legend" style="margin:0">Cerca <input type="number" id="hk0" step="0.05" min="0" style="width:70px" value="' + d.hook.starts[0] + '"> ' +
       'De pie <input type="number" id="hk1" step="0.05" min="0" style="width:70px" value="' + d.hook.starts[1] + '"> ' +

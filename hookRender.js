@@ -46,8 +46,8 @@ export async function detectChin({ input, info, start }) {
 }
 
 /** Arma dir/hook.mp4 (3 s, 1080x1920, 30 fps, con su audio). Reusa el anterior si el plan no cambió. */
-export async function buildHook({ dir, input, info, hook, signal }) {
-  const plan = { title: hook.title, starts: hook.starts, seed: 7, v: 2 };
+export async function buildHook({ dir, input, info, hook, signal, preview = false }) {
+  const plan = { title: hook.title, starts: hook.starts, seed: 7, v: 2, preview };
   const planPath = path.join(dir, HOOK_PLAN_FILE);
   const out = path.join(dir, 'hook.mp4');
   try {
@@ -57,7 +57,8 @@ export async function buildHook({ dir, input, info, hook, signal }) {
   const py = process.env.PYTHON || 'python3';
   const planTmp = path.join(dir, 'hook_plan_tmp.json');
   await fs.writeFile(planTmp, JSON.stringify(plan));
-  await run(py, ['-I', await script(), 'render', '--input', input, '--vf', hookFilter(info), '--model', await model(), '--plan', planTmp, '--font', await font(), '--out', vOnly]);
+  await run(py, ['-I', await script(), 'render', '--input', input, '--vf', hookFilter(info), '--model', await model(), '--plan', planTmp, '--font', await font(), '--out', vOnly,
+    ...(preview ? ['--out-w', '720', '--out-h', '1280', '--crf', '23', '--preset', 'veryfast'] : ['--crf', '12', '--preset', 'slower'])]);
   if (signal?.aborted) throw Object.assign(new Error('Render cancelado'), { name: 'AbortError' });
   // el gancho va mudo
   const voice = path.join(dir, 'hook_voice.wav');
@@ -68,7 +69,7 @@ export async function buildHook({ dir, input, info, hook, signal }) {
 }
 
 /** Pega el gancho delante del cuerpo ya renderizado (body.mp4 + body voice.wav) y deja `outputFile`. */
-export async function prependHook({ dir, bodyFile, bodyVoice, outputFile = 'final.mp4' }) {
+export async function prependHook({ dir, bodyFile, bodyVoice, outputFile = 'final.mp4', audioK = '320k' }) {
   const list = path.join(dir, 'hook_concat.txt');
   await fs.writeFile(list, `file '${path.join(dir, 'hook.mp4')}'\nfile '${bodyFile}'\n`);
   const vcat = path.join(dir, 'hook_vcat.mp4');
@@ -76,7 +77,7 @@ export async function prependHook({ dir, bodyFile, bodyVoice, outputFile = 'fina
   const tmp = path.join(dir, `hook_final_${Date.now()}.mp4`);
   await run('ffmpeg', ['-y', '-v', 'error', '-i', vcat, '-i', path.join(dir, 'hook_voice.wav'), '-i', bodyVoice,
     '-filter_complex', '[1:a][2:a]concat=n=2:v=0:a=1,aresample=48000[a]', '-map', '0:v', '-map', '[a]',
-    '-c:v', 'copy', '-c:a', 'aac', '-b:a', '256k', '-ar', '48000', '-movflags', '+faststart', tmp]);
+    '-c:v', 'copy', '-c:a', 'aac', '-b:a', audioK, '-ar', '48000', '-movflags', '+faststart', tmp]);
   await fs.rename(tmp, path.join(dir, outputFile));
   await fs.rm(vcat, { force: true });
 }

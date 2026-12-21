@@ -248,7 +248,7 @@ function drawList() {
     document.getElementById('nvBodyName').textContent = nvBodyFile ? nvBodyFile.name : '';
     nvS.disabled = !(nvT.value.trim() && nvHookFile && nvBodyFile);
     var q = document.getElementById('nvQueue');
-    if (q) q.innerHTML = nvQueue.map(function (it) { return '<div>' + (it.state === 'subiendo' ? '⏫ Subiendo: ' : (it.state === 'error' ? '⚠️ Falló: ' : '⏳ En espera de subir: ')) + esc(it.title.split('\n')[0]) + (it.error ? ' — ' + esc(it.error) : '') + '</div>'; }).join('');
+    if (q) q.innerHTML = nvQueue.map(function (it) { return '<div>' + (it.state === 'subiendo' ? '⏫ Subiendo: ' : (it.state === 'error' ? '⚠️ Falló: ' : '⏳ En espera de subir: ')) + esc(it.title.split('\\n')[0]) + (it.error ? ' — ' + esc(it.error) : '') + '</div>'; }).join('');
   }
   nvRefreshHook = nvRefresh;
   document.getElementById('nvHookPick').onclick = function () { nvH.click(); };

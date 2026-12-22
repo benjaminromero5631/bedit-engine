@@ -21,9 +21,30 @@ const activeJobs = new Map();
 const jobFile = (id) => path.join(JOBS, id, 'job.json');
 export async function readJob(id) {
   if (!/^[a-f0-9]{16}$/.test(id)) return null;
-  try { return JSON.parse(await fs.readFile(jobFile(id), 'utf8')); } catch { return null; }
+  let txt;
+  try { txt = await fs.readFile(jobFile(id), 'utf8'); } catch { return null; }
+  try { return JSON.parse(txt); } catch {}
+  // job.json dañado por dos escrituras simultáneas (basura al final): se rescata el JSON válido más largo
+  for (let i = txt.lastIndexOf('}'); i > 0; i = txt.lastIndexOf('}', i - 1)) {
+    try { const j = JSON.parse(txt.slice(0, i + 1)); if (j && j.id === id) { fs.writeFile(jobFile(id), JSON.stringify(j)).catch(() => {}); return j; } } catch {}
+  }
+  return null;
 }
-async function saveJob(job) { job.updatedAt = new Date().toISOString(); await fs.writeFile(jobFile(job.id), JSON.stringify(job)); }
+// escrituras de job.json en serie y atómicas (archivo temporal + rename): evita que se corrompa
+const saveChain = new Map();
+function saveJob(job) {
+  job.updatedAt = new Date().toISOString();
+  const data = JSON.stringify(job);
+  const prev = saveChain.get(job.id) || Promise.resolve();
+  const next = prev.catch(() => {}).then(async () => {
+    const tmp = `${jobFile(job.id)}.${process.pid}.tmp`;
+    await fs.writeFile(tmp, data);
+    await fs.rename(tmp, jobFile(job.id));
+  });
+  saveChain.set(job.id, next);
+  next.finally(() => { if (saveChain.get(job.id) === next) saveChain.delete(job.id); }).catch(() => {});
+  return next;
+}
 
 export async function createJob({ ext, meta, options, callbackUrl }) {
   const id = crypto.randomBytes(8).toString('hex');

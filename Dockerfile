@@ -10,7 +10,12 @@ ENV PYTHON=/opt/venv/bin/python3
 
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm install --omit=dev
+# npm a veces omite en silencio el binario nativo de canvas (falla de red al construir): se reintenta y se verifica
+RUN for i in 1 2 3; do \
+      npm install --omit=dev && node -e "require('@napi-rs/canvas')" && break; \
+      echo "canvas no cargó, reintentando ($i)"; rm -rf node_modules; sleep 5; \
+    done; \
+    node -e "require('@napi-rs/canvas')"
 
 # Los archivos están sueltos en el repo; aquí se ordenan en sus carpetas
 RUN mkdir -p src/core python fonts models

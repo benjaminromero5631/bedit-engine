@@ -236,7 +236,12 @@ export function detectRepeats(words, { maxLen = 10, maxGap = 2.0 } = {}) {
       const L = j - i;
       if (L === 1) {
         // palabra cortada a medias y repetida completa ("buen… bueno")
-        if (nw[i].length >= 3 && nw[j] !== nw[i] && nw[j].startsWith(nw[i]) && words[j].start - words[j - 1].end < 1.0) { hit = j; break; }
+        const gap = words[j].start - words[j - 1].end;
+        if (nw[i].length >= 2 && nw[j] !== nw[i] && nw[j].startsWith(nw[i]) && gap < 1.0) { hit = j; break; }
+        // fragmento que Whisper escribió distinto ("ha… hacer"): corto, mismas 2 primeras letras que la palabra siguiente
+        if (nw[i].length >= 2 && nw[j] !== nw[i] && nw[j].length >= nw[i].length + 2 && nw[i].slice(0, 2) === nw[j].slice(0, 2) && (words[i].end - words[i].start) <= 0.35 && gap < 0.8) { hit = j; break; }
+        // misma palabra dicha dos veces seguidas ("que que"): se queda la última
+        if (nw[i].length >= 1 && nw[j] === nw[i] && gap < 0.8) { hit = j; break; }
         continue;
       }
       if (j + L > n) continue;

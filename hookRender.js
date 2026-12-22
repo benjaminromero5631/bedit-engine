@@ -46,6 +46,22 @@ export async function detectChin({ input, info, start }) {
 }
 
 /** Arma dir/hook.mp4 (3 s, 1080x1920, 30 fps, con su audio). Reusa el anterior si el plan no cambió. */
+
+// Sonidos del gancho, generados con ffmpeg (sin descargas ni licencias): un golpe grave suave al aparecer el título
+// y un "whoosh" corto en cada cambio de plano (1 s y 2 s). Volumen muy bajo (≈ -26 dBFS en el pico, unos 20 dB bajo la voz) para que solo acompañen.
+export const HOOK_SFX_LEVEL_DB = Number(process.env.HOOK_SFX_DB || -12);
+const HOOK_SFX_ARGS = [
+  '-f', 'lavfi', '-i', `sine=f=62:d=0.4:r=48000`,
+  '-f', 'lavfi', '-i', `anoisesrc=d=0.5:c=pink:r=48000:a=0.8`,
+  '-f', 'lavfi', '-i', `anoisesrc=d=0.5:c=pink:r=48000:a=0.8`,
+  '-filter_complex',
+  `[0:a]afade=t=in:d=0.01,afade=t=out:st=0.03:d=0.37,volume=1.0,aformat=channel_layouts=stereo[th];` +
+  `[1:a]highpass=f=500,lowpass=f=5500,afade=t=in:d=0.32,afade=t=out:st=0.34:d=0.16,aformat=channel_layouts=stereo,adelay=500|500[w1];` +
+  `[2:a]highpass=f=500,lowpass=f=5500,afade=t=in:d=0.32,afade=t=out:st=0.34:d=0.16,aformat=channel_layouts=stereo,adelay=1500|1500[w2];` +
+  `[th][w1][w2]amix=inputs=3:normalize=0,volume=${HOOK_SFX_LEVEL_DB}dB,apad=whole_dur=3,atrim=0:3[a]`,
+  '-map', '[a]',
+];
+
 export async function buildHook({ dir, input, info, hook, signal, preview = false }) {
   const plan = { title: hook.title, starts: hook.starts, seed: 7, v: 2, preview };
   const planPath = path.join(dir, HOOK_PLAN_FILE);
@@ -62,7 +78,7 @@ export async function buildHook({ dir, input, info, hook, signal, preview = fals
   if (signal?.aborted) throw Object.assign(new Error('Render cancelado'), { name: 'AbortError' });
   // el gancho va mudo
   const voice = path.join(dir, 'hook_voice.wav');
-  await run('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-t', String(HOOK_SECONDS), '-c:a', 'pcm_f32le', voice]);
+  await run('ffmpeg', ['-y', '-v', 'error', ...HOOK_SFX_ARGS, '-c:a', 'pcm_f32le', voice]);
   await run('ffmpeg', ['-y', '-v', 'error', '-i', vOnly, '-i', voice, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-t', String(HOOK_SECONDS), '-movflags', '+faststart', out]);
   await fs.rename(planTmp, planPath);
   return out;

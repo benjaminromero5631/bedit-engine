@@ -69,3 +69,6 @@ B Edit es el sistema personal de edición automática de videos cortos verticale
 - Sonidos tipo tos/"ahem" se tratan como muletilla; palabras cortas (≤3 letras) de más de 0,8 s se cortan.
 - Preset `gancho`: revisión final que quita pausas internas > 0,25 s (`maxInnerPause`).
 - `POST /jobs/reprocess-pending`: reprocesa desde cero los Pendientes con la lógica nueva.
+
+## Sonidos del gancho (dic-2026)
+- Los 3 s del gancho llevan sonidos generados con ffmpeg (sin descargas): golpe grave suave al inicio y un whoosh en cada cambio de plano (1 s y 2 s). Nivel muy bajo (≈ -39 LUFS, pico ≈ -27 dBFS; la voz va a -14 LUFS). Ajustable con la variable `HOOK_SFX_DB` (por defecto -12).

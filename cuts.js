@@ -26,7 +26,7 @@ export const CUT_PRESETS = {
   normal: { ...CUT_CFG },
   fuerte: { ...CUT_CFG, aboveFloorDb: 16, thrMaxDb: -30, closeGap: 0.07, wordPadBefore: 0.015, wordPadAfter: 0.025, speechGuardBefore: 0.04, speechGuardAfter: 0.04, padLead: 0.015, padTail: 0.025, minCut: 0.05, requireWords: true },
   // Talking Head con gancho: umbral fijo -42 dBFS medido cada 5 ms, 0,05 s antes y después de cada tramo, une huecos de 0,12 s o menos
-  gancho: { ...CUT_CFG, hop: 0.005, thrMinDb: -42, thrMaxDb: -42, aboveFloorDb: 0, padLead: 0.05, padTail: 0.05, closeGap: 0.12, minCut: 0.12 },
+  gancho: { ...CUT_CFG, maxInnerPause: 0.25, hop: 0.005, thrMinDb: -42, thrMaxDb: -42, aboveFloorDb: 0, padLead: 0.05, padTail: 0.05, closeGap: 0.12, minCut: 0.12 },
   // Formato "Conversación": dos personas hablando, se deja bastante más aire entre frases
   // (~0,4-0,5s en total, sumando el padTail del tramo anterior y el padLead del siguiente)
   // y se acerca menos al borde del silencio (closeGap más grande) para no mordisquear
@@ -133,6 +133,23 @@ export function detectCuts(audio, sr, words, fillers, duration, cfg = CUT_CFG) {
   keep = mergeIntervals(keep, cfg.minCut);
   keep = subtract(keep, fillers.map((f) => [f.start + 0.02, f.end - 0.02]).filter(([a, b]) => b > a));
   keep = mergeIntervals(keep, cfg.minCut);
+
+  // 4b) revisión final: pausas largas que sigan dentro de lo que se queda (ej. palabra que Whisper alargó sobre un silencio)
+  if (cfg.maxInnerPause) {
+    const holes = [];
+    let run = -1;
+    for (let i = 0; i <= db.length; i++) {
+      const quiet = i < db.length && db[i] <= thr;
+      if (quiet && run < 0) run = i;
+      if (!quiet && run >= 0) {
+        const a = run * cfg.hop, b = i * cfg.hop;
+        if (b - a > cfg.maxInnerPause) holes.push([a + cfg.padLead, b - cfg.padTail]);
+        run = -1;
+      }
+    }
+    keep = subtract(keep, holes.filter(([a, b]) => b > a));
+    keep = mergeIntervals(keep, cfg.minCut);
+  }
 
   if (!keep.length) return [];
 

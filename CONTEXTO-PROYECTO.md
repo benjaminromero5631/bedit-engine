@@ -63,3 +63,9 @@ B Edit es el sistema personal de edición automática de videos cortos verticale
 - `POST /jobs/gancho` (multipart: title, gancho, cuerpo). El video del gancho (≤60 s) solo trae los 3 planos (detección automática, sin fallback); el cuerpo es el video completo (bodyStart=0).
 - Tarjetas de palabra: solo 1 de cada 3 videos (`pickWordCardDefault(1/3)`).
 - Los jobs viejos de un solo archivo siguen funcionando.
+
+## Cortes mejorados (dic-2026)
+- Whisper con `vad_filter=False` + prompt de muletillas; se descartan segmentos inventados (no_speech_prob alto).
+- Sonidos tipo tos/"ahem" se tratan como muletilla; palabras cortas (≤3 letras) de más de 0,8 s se cortan.
+- Preset `gancho`: revisión final que quita pausas internas > 0,25 s (`maxInnerPause`).
+- `POST /jobs/reprocess-pending`: reprocesa desde cero los Pendientes con la lógica nueva.

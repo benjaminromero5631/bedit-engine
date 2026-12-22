@@ -7,7 +7,7 @@ export const PRESET = {
 
   // Transcripción
   whisperModel: 'Xenova/whisper-base',
-  fillerRegex: /^(e+h+m*|e+m+|h?m{2,}|hm+|a+h+|u+h+m*|u+m+)$/i,   // muletillas que se eliminan
+  fillerRegex: /^(e+h+m*|e+m+|h?m{2,}|hm+|a+h+|a+h+e+m+|a+j+e+m+|e+j+e+m+|h+e+m+|a+h+m+|u+h+m*|u+m+|tos|cof|co+f+)$/i,   // muletillas que se eliminan
   lowercase: true,                 // el texto transcrito parte todo en minúscula
 
   // Subtítulo normal (estilo "que sigas")

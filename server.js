@@ -511,6 +511,23 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ── trabajos ──
+    if (p === '/jobs/reprocess-pending' && req.method === 'POST') {
+      // Vuelve a procesar desde cero (transcripción + cortes nuevos) los videos Pendientes. No toca Listos/Publicados/Eliminados.
+      const ids = (await fsp.readdir(JOBS)).sort();
+      const jobs = [];
+      for (const id of ids) { const j = await readJob(id); if (j) jobs.push(j); }
+      jobs.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+      const queued = [], skipped = [];
+      for (const j of jobs) {
+        if (j.approved || j.published || j.deleted) continue;
+        if (j.format && j.format !== 'talking-head') continue;
+        if (['en cola', 'analizando', 'transcribiendo', 'cortando', 'renderizando'].includes(j.status)) { skipped.push({ id: j.id, name: j.name, reason: 'en proceso' }); continue; }
+        try { await fsp.access(path.join(JOBS, j.id, j.input || 'input.mov')); } catch { skipped.push({ id: j.id, name: j.name, reason: 'sin video original' }); continue; }
+        try { await fsp.rm(path.join(JOBS, j.id, 'hook_plan.json'), { force: true }); await enqueue(j.id, 'process'); queued.push({ id: j.id, name: j.name }); }
+        catch (e) { skipped.push({ id: j.id, name: j.name, reason: e.message }); }
+      }
+      return send(res, 200, { queued, skipped });
+    }
     if (p === '/jobs/recut-pending' && req.method === 'POST') {
       const ids = (await fsp.readdir(JOBS)).sort();
       const queued = [], skipped = [];

@@ -53,6 +53,8 @@ export function buildPhrases(chunks, { stripFillers = true, maxWords = null } = 
     if (!clean) continue;
     const a = c.timestamp?.[0] ?? 0;
     const b = c.timestamp?.[1] ?? a + 0.3;
+    // palabra corta (de, y, que…) alargada más de 0,8 s = muletilla estirada: se corta
+    if (stripFillers && b - a > 0.8 && clean.length <= 3) { fillers.push({ start: a, end: b }); continue; }
     if (stripFillers && PRESET.fillerRegex.test(clean)) { fillers.push({ start: a, end: Math.max(b, a + 0.05) }); continue; }
     const confidence = Number.isFinite(c.confidence) ? c.confidence : null;
     words.push({ raw, clean, start: a, end: Math.max(b, a + 0.05), confidence });

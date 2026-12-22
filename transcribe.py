@@ -12,11 +12,14 @@ def main():
                          cpu_threads=threads, download_root=os.environ.get("WHISPER_CACHE", "/data/models"))
     segments, info = model.transcribe(
         wav, language=os.environ.get("WHISPER_LANG", "es"), word_timestamps=True,
-        vad_filter=True, vad_parameters={"min_silence_duration_ms": 300},
+        vad_filter=False,  # sin filtro de voz: así Whisper no se come muletillas ni sonidos (tos), y los cortamos nosotros
         beam_size=5, condition_on_previous_text=False,
-        initial_prompt="Hola, eh, mmm, este... bueno, les cuento algo.")  # ayuda a que no se coma las muletillas
+        initial_prompt="Eh, mmm, este, o sea, eh...")  # ayuda a que no se coma las muletillas
     chunks = []
     for seg in segments:
+        # sin VAD Whisper puede inventar texto sobre silencio/ruido: se descartan esos segmentos
+        if getattr(seg, "no_speech_prob", 0) > 0.6 and getattr(seg, "avg_logprob", 0) < -1.0:
+            continue
         for w in (seg.words or []):
             t = w.word.strip()
             if t:

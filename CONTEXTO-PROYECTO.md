@@ -75,3 +75,7 @@ B Edit es el sistema personal de edición automática de videos cortos verticale
 
 ## Repeticiones y palabras a medias (dic-2026)
 - `detectRepeats` ahora también quita: fragmentos de ≥2 letras que son inicio de la palabra siguiente ("ha… hacer"), fragmentos cortos (≤0,35 s) que Whisper escribió distinto pero comparten las 2 primeras letras, y la misma palabra repetida seguida ("que que"). Se queda siempre la última.
+
+## 2026-12-23 — Quitar palabras: corte de audio forzado
+- plan.js `planFromWords`: toda palabra con `x` (repetida automática o quitada a mano) y sin `k` se corta del audio siempre (respetando los tiempos de las vecinas que quedan). Antes solo se sacaba del texto y el audio podía seguir sonando.
+- review.js: en "Quitar palabras" una palabra gris (ya cortada) se puede quitar de verdad: gris → rojo (corte forzado) → verde (recuperada) → gris.

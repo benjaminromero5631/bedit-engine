@@ -335,7 +335,7 @@ function render(d) {
   if (d.editable) {
     h += '<div class="mode"><button id="m1">Quitar palabras</button><button id="m2">Editar texto</button><button id="m3">Mover tiempo</button></div>';
     h += '<div class="words" id="words"></div>';
-  h += '<div class="legend"><span style="color:var(--rep)">naranja</span> = repetición quitada sola · <span style="color:var(--usr)">rojo</span> = la quitaste tú · <span style="box-shadow:inset 0 -2px 0 var(--sus)">subrayado</span> = revisar (incluye confianza baja de Whisper; pasa el cursor para ver el dato) · gris = muletilla/corte · <span style="border-bottom:2px dashed var(--ac)">subrayado punteado</span> = editada/movida. La confianza baja solo marca revisión, no borra la palabra. "Quitar palabras": toca para quitar/recuperar; las palabras restauradas desde cortes se marcan en verde. "Editar texto": toca para corregir. "Mover tiempo": toca y escribe cuántos cuadros (1/30s) desplazar esa palabra/subtítulo.</div>';
+  h += '<div class="legend"><span style="color:var(--rep)">naranja</span> = repetición quitada sola · <span style="color:var(--usr)">rojo</span> = la quitaste tú · <span style="box-shadow:inset 0 -2px 0 var(--sus)">subrayado</span> = revisar (incluye confianza baja de Whisper; pasa el cursor para ver el dato) · gris = muletilla/corte · <span style="border-bottom:2px dashed var(--ac)">subrayado punteado</span> = editada/movida. La confianza baja solo marca revisión, no borra la palabra. "Quitar palabras": toca una palabra para quitarla (se corta su audio también); toca otra vez para recuperarla (verde) y otra más para dejarla como estaba. Las palabras grises ya estaban cortadas: tócalas si igual se oyen. "Editar texto": toca para corregir. "Mover tiempo": toca y escribe cuántos cuadros (1/30s) desplazar esa palabra/subtítulo.</div>';
   } else {
     h += '<p class="msg">Este video es de una versión anterior: se puede ver y aprobar, pero no editar palabras.</p>';
   }
@@ -519,7 +519,7 @@ function refreshInfo() {
 
 function wcls(w) {
   var c = 'w';
-  if (w.o < 0 && !w.x && !restored[w.i]) c += ' cut';
+  if (w.o < 0 && !w.x && !restored[w.i] && !removed[w.i]) c += ' cut';
   if (removed[w.i]) c += w.x === 'rep' ? ' rep' : ' usr';
   if (restored[w.i]) c += ' keep';
   if (w.s) c += ' sus';
@@ -548,9 +548,8 @@ function drawWords() {
         var n = parseInt(inp, 10); if (!isFinite(n)) return;
         if (n === 0) delete times[w.i]; else times[w.i] = { start: w.start + n / 30, end: w.end + n / 30 };
       } else {
-        if (removed[w.i]) delete removed[w.i];
+        if (removed[w.i]) { delete removed[w.i]; if (w.o < 0 && !w.x) restored[w.i] = true; }
         else if (restored[w.i]) delete restored[w.i];
-        else if (w.o < 0 && !w.x) restored[w.i] = true;
         else removed[w.i] = true;
       }
       el.className = wcls(w);

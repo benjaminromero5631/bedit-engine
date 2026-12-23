@@ -296,6 +296,13 @@ export function planFromWords({ audio16k, sr = 16000, words, fillers, duration, 
   let cuts = subtractRanges(detectCuts(audio16k, sr, candidates, fillers, duration, cfg), restored);
   const keptManualCuts = subtractRanges(manualCuts, restored);
   if (keptManualCuts.length) cuts = mergeCutRanges([...cuts, ...keptManualCuts.map((m) => ({ s: m.s, e: m.e, on: true }))]);
+  // Palabras tachadas (repetidas o quitadas a mano): su audio se corta SIEMPRE, no solo el texto.
+  // Se respeta el audio de las palabras vecinas que sí quedan (sus tiempos tienen prioridad).
+  const forced = subtractRanges(
+    words.filter((w) => w.x && !w.k).map((w) => ({ s: w.start, e: w.end, on: true })),
+    [...requested.map((w) => ({ s: w.start, e: w.end })), ...restored],
+  );
+  if (forced.length) cuts = mergeCutRanges([...cuts, ...forced]);
   // Un corte manual o automático no debe dejar palabras sin audio dentro del subtítulo.
   // Ignora solapamientos menores a medio cuadro: la salida se cuantiza a 30 fps
   // y un roce de pocos milisegundos en un borde no debe borrar una palabra entera.

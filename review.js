@@ -104,7 +104,7 @@ button.dng{color:var(--usr)}
 var TOKEN = '';
 try { TOKEN = localStorage.getItem('bedit_token') || ''; } catch (e) {}
 var app = document.getElementById('app');
-var cur = null, removed = {}, restored = {}, edits = {}, times = {}, manualCuts = [], words = [], poll = null, rawPoll = null, dirty = false, tab = 'pendiente', mode = 'quitar', lastJobs = [], listNotice = '', brollClips = [], brollSuggestions = [], brollEvents = [], brollPreviewEvent = null, multiFiles = [], nvHookFile = null, nvBodyFile = null, nvTitleDraft = '', nvQueue = [], nvBusy = false, nvRefreshHook = function () {};
+var cur = null, fkeep = {}, removed = {}, restored = {}, edits = {}, times = {}, manualCuts = [], words = [], poll = null, rawPoll = null, dirty = false, tab = 'pendiente', mode = 'quitar', lastJobs = [], listNotice = '', brollClips = [], brollSuggestions = [], brollEvents = [], brollPreviewEvent = null, multiFiles = [], nvHookFile = null, nvBodyFile = null, nvTitleDraft = '', nvQueue = [], nvBusy = false, nvRefreshHook = function () {};
 var tlPxPerSec = 0, tlDur = 0, tlKeep = [];
 
 function api(path, opts) {
@@ -294,7 +294,7 @@ function nvPump() {
   });
 }
 function openJob(id) {
-  cur = id; removed = {}; restored = {}; edits = {}; times = {}; manualCuts = []; dirty = false; mode = 'quitar'; clearInterval(poll); clearInterval(rawPoll);
+  cur = id; fkeep = {}; removed = {}; restored = {}; edits = {}; times = {}; manualCuts = []; dirty = false; mode = 'quitar'; clearInterval(poll); clearInterval(rawPoll);
   app.innerHTML = '<p class="msg">Cargando…</p>';
   api('/jobs/' + id + '/review').then(function (d) { render(d); }).catch(function (e) { app.innerHTML = '<p class="msg">Error: ' + esc(e.message) + '</p><button onclick="showList()">Volver</button>'; });
 }
@@ -306,7 +306,7 @@ function render(d) {
   brollEvents = (d.brollEvents || []).map(function (e) { return { clipId: e.clipId, at: e.at, sourceAt: e.sourceAt, duration: e.duration }; });
   manualCuts = (d.manualCuts || []).map(function (m) { return { s: m.s, e: m.e }; });
   words = d.words;
-  words.forEach(function (w) { if (w.i >= 0 && w.x) removed[w.i] = true; if (w.i >= 0 && w.k) restored[w.i] = true; });
+  words.forEach(function (w) { if (w.i >= 0 && w.x) removed[w.i] = true; if (w.i >= 0 && w.k) restored[w.i] = true; }); words.forEach(function (w) { if (w.f && w.fk) fkeep[w.fi] = true; });
   var busy = ['en cola', 'analizando', 'transcribiendo', 'renderizando', 'cancelando'].indexOf(d.status) >= 0;
   var h = '<div class="top"><button id="back">← Videos</button><b>' + esc(d.name || cur) + '</b>' + (d.published ? ' <span class="tag ok">publicado</span>' : (d.approved ? ' <span class="tag ok">listo</span>' : '')) + '</div>';
   if (busy) {
@@ -529,11 +529,19 @@ function wcls(w) {
 function drawWords() {
   var box = document.getElementById('words'), h = '';
   words.forEach(function (w, k) {
-    if (w.f) { h += '<span class="w fil" id="w' + k + '">' + esc(w.t) + '</span> '; return; }
+    if (w.f) { h += '<span class="w fil' + (fkeep[w.fi] ? ' keep' : '') + '" id="w' + k + '" data-fi="' + w.fi + '" title="Muletilla cortada: toca para recuperar su audio" style="cursor:pointer">' + esc(w.t) + '</span> '; return; }
     var title = typeof w.c === 'number' ? (w.c < 0.45 ? 'Revisar: confianza de Whisper ' : 'Confianza de Whisper ') + Math.round(w.c * 100) + '%' : '';
     h += '<span class="' + wcls(w) + '" id="w' + k + '" data-k="' + k + '" title="' + title + '">' + esc(edits[w.i] !== undefined ? edits[w.i] : w.t) + '</span> ';
   });
   box.innerHTML = h;
+  Array.prototype.forEach.call(box.querySelectorAll('.fil[data-fi]'), function (el) {
+    el.onclick = function () {
+      var fi = +el.getAttribute('data-fi');
+      if (fkeep[fi]) delete fkeep[fi]; else fkeep[fi] = true;
+      el.className = 'w fil' + (fkeep[fi] ? ' keep' : '');
+      refreshInfo();
+    };
+  });
   Array.prototype.forEach.call(box.querySelectorAll('.w[data-k]'), function (el) {
     el.onclick = function () {
       var w = words[+el.getAttribute('data-k')];
@@ -777,7 +785,7 @@ function apply() {
   if (hitCount && !confirm('Los cortes seleccionados eliminarán ' + hitCount + ' palabra' + (hitCount === 1 ? '' : 's') + ' hablada' + (hitCount === 1 ? '' : 's') + '. ¿Aplicar de todos modos?')) return;
   var btn = document.getElementById('apply'); btn.disabled = true;
   document.getElementById('info').textContent = 'Enviando…';
-  api('/jobs/' + cur + '/edit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ removed: Object.keys(removed).map(Number), restored: Object.keys(restored).map(Number), edits: edits, times: times, manualCuts: manualCuts, brollEvents: brollEvents }) })
+  api('/jobs/' + cur + '/edit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ fillersKeep: Object.keys(fkeep).map(Number), removed: Object.keys(removed).map(Number), restored: Object.keys(restored).map(Number), edits: edits, times: times, manualCuts: manualCuts, brollEvents: brollEvents }) })
     .then(function () { openJob(cur); })
     .catch(function (e) { document.getElementById('info').textContent = 'Error: ' + e.message; btn.disabled = false; });
 }

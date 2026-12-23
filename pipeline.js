@@ -103,7 +103,7 @@ export async function rerenderJob({ dir, input, project, music, setStatus, signa
 }
 
 /** Aplica lo que Benjamin cambió en la revisión (palabras quitadas/recuperadas, texto, tiempo de palabras, cortes manuales en la línea de tiempo) y devuelve el project.json nuevo (sin renderizar). */
-export async function editJob({ dir, project, removed, restored = new Set(), edits = {}, times = {}, manualCuts = [], brollEvents = [], sensitivity = project.hook ? 'gancho' : (project.options?.sensitivity || 'normal') }) {
+export async function editJob({ dir, project, removed, restored = new Set(), edits = {}, times = {}, manualCuts = [], brollEvents = [], fillersKeep = null, sensitivity = project.hook ? 'gancho' : (project.options?.sensitivity || 'normal') }) {
   const buf = await fs.readFile(path.join(dir, 'audio16k.wav'));
   const at = buf.indexOf('data');
   const pcm = buf.subarray(at + 8);
@@ -111,7 +111,7 @@ export async function editJob({ dir, project, removed, restored = new Set(), edi
   const audio = new Float32Array(n);
   for (let i = 0; i < n; i++) audio[i] = pcm.readFloatLE(i * 4);
   const plan = editPlan({
-    audio16k: audio, words: project.words, fillers: project.fillers || [], duration: project.info.duration,
+    audio16k: audio, words: project.words, fillers: (project.fillers || []).map((f, i) => { const g = { ...f }; if (fillersKeep) { if (fillersKeep.includes(i)) g.k = true; else delete g.k; } return g; }), duration: project.info.duration,
     sensitivity, seed: project.seed || 1, removed: new Set(removed), restored: new Set(restored), edits, times, manualCuts,
     wordCard: project.options?.wordCard !== false, maxWords: project.hook ? 1 : null,
   });

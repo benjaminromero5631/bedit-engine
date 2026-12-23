@@ -293,7 +293,19 @@ export function planFromWords({ audio16k, sr = 16000, words, fillers, duration, 
   const manualCutWords = (w) => manualCuts.some((c) => cutOverlap(w, c));
   const candidates = requested.filter((w) => !manualCutWords(w));
   const restored = requested.filter((w) => w.k).map((w) => ({ s: Math.max(0, w.start - 1 / 30), e: Math.min(duration, w.end + 1 / 30) }));
-  let cuts = subtractRanges(detectCuts(audio16k, sr, candidates, fillers, duration, cfg), restored);
+  // Muletillas que Benjamin recuperó (k): su audio se conserva y no se corta como muletilla.
+  const keptFillers = fillers.filter((f) => f.k).map((f) => ({ s: f.start, e: f.end }));
+  // Whisper a veces comprime una palabra a unos pocos ms (p. ej. "leer" en 50 ms) y el resto
+  // de lo que se dijo queda sin palabra y se corta. Se le da una duración mínima verosímil.
+  const timed = candidates.map((w, idx) => {
+    const len = String(w.text || w.raw || '').replace(/[^\p{L}]/g, '').length;
+    const need = Math.min(0.5, 0.07 * len);
+    if (len < 3 || w.end - w.start >= need) return w;
+    const next = candidates[idx + 1];
+    const end = Math.min(w.start + need, next ? next.start : duration, duration);
+    return end > w.end ? { ...w, end } : w;
+  });
+  let cuts = subtractRanges(detectCuts(audio16k, sr, timed, fillers.filter((f) => !f.k), duration, cfg), [...restored, ...keptFillers]);
   const keptManualCuts = subtractRanges(manualCuts, restored);
   if (keptManualCuts.length) cuts = mergeCutRanges([...cuts, ...keptManualCuts.map((m) => ({ s: m.s, e: m.e, on: true }))]);
   // Palabras tachadas (repetidas o quitadas a mano): su audio se corta SIEMPRE, no solo el texto.

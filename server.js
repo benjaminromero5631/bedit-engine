@@ -712,7 +712,7 @@ const server = http.createServer(async (req, res) => {
             toks.push({ t: w.text || '?', start: w.start, end: w.end, i, x: w.x || 0, k: w.k ? 1 : 0, s: w.s ? 1 : 0, e: w.e ? 1 : 0, c: w.confidence ?? null,
               o: Math.round(mapped.o * 100) / 100, oe: Math.round(mapped.oe * 100) / 100 });
           });
-          (project.fillers || []).forEach((f) => toks.push({ t: 'eh', start: f.start, end: f.end, f: 1, i: -1, x: 0, s: 0, o: -1 }));
+          (project.fillers || []).forEach((f, fi) => toks.push({ t: 'eh', start: f.start, end: f.end, f: 1, fi, fk: f.k ? 1 : 0, i: -1, x: 0, s: 0, o: -1 }));
           toks.sort((a, b) => a.start - b.start);
           out.words = toks;
           out.editable = !!(project.words && project.words.length && project.words[0].raw);
@@ -752,7 +752,8 @@ const server = http.createServer(async (req, res) => {
             brollEvents.push({ clipId: event.clipId, at: Math.round(event.at * 30) / 30, sourceAt: event.sourceAt == null ? null : Math.round(event.sourceAt * 30) / 30, duration: Math.round(event.duration * 30) / 30 });
           }
         }
-        const next = await editJob({ dir, project, removed, restored, edits, times, manualCuts, brollEvents });
+        const fillersKeep = Array.isArray(body.fillersKeep) ? body.fillersKeep.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n < (project.fillers || []).length) : null;
+        const next = await editJob({ dir, project, removed, restored, edits, times, manualCuts, brollEvents, fillersKeep });
         if (brollEvents.length) {
           const { keep: rawKeep } = keepFromCuts(next.cuts || [], project.info.duration);
           const nextKeep = quantizeKeep(rawKeep, project.info.duration).keep;

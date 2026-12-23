@@ -79,3 +79,8 @@ B Edit es el sistema personal de edición automática de videos cortos verticale
 ## 2026-12-23 — Quitar palabras: corte de audio forzado
 - plan.js `planFromWords`: toda palabra con `x` (repetida automática o quitada a mano) y sin `k` se corta del audio siempre (respetando los tiempos de las vecinas que quedan). Antes solo se sacaba del texto y el audio podía seguir sonando.
 - review.js: en "Quitar palabras" una palabra gris (ya cortada) se puede quitar de verdad: gris → rojo (corte forzado) → verde (recuperada) → gris.
+
+## 2026-12-23 — Caso "leer" (palabra cortada a la mitad)
+- Causa: Whisper dio "eh" 0,92 s (muletilla larga) y "leer" solo 50 ms; el resto de "leer" quedaba sin palabra y se cortaba.
+- plan.js: palabras de ≥3 letras con duración implausible (<0,07 s por letra) se extienden hasta ese mínimo (máx 0,5 s, sin pasar a la siguiente palabra) antes de calcular cortes.
+- Muletillas (las "eh" grises) ahora son clicables en /review: tocar = recuperar su audio (`fillersKeep` en POST /jobs/:id/edit → `f.k` en project.fillers; planFromWords no las corta).

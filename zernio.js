@@ -79,7 +79,7 @@ export async function scheduleVideo({ file, caption, publishNow = false }) {
   const when = publishNow ? new Date() : nextSlot(taken);
   const url = await upload(file);
   const body = {
-    profileId: chosen[0].profileId,
+    profileId: (chosen[0].profileId && typeof chosen[0].profileId === 'object') ? (chosen[0].profileId._id || chosen[0].profileId.id) : chosen[0].profileId,
     content: caption || '',
     mediaItems: [{ type: 'video', url }],
     platforms: chosen.map((a) => ({ platform: a.platform, accountId: a._id })),

@@ -102,7 +102,7 @@ export async function scheduleVideo({ file, caption, publishNow = false }) {
 
 /** Descripción de Instagram automática: dos bloques con tus primeras frases habladas (máx. `max` caracteres entre ambos)
  * y, si existe ZERNIO_IG_CTA, un CTA fijo al final. Usa solo palabras que quedan en el video final. */
-export function autoCaption(project, { max = 200, cta = process.env.ZERNIO_IG_CTA || '' } = {}) {
+export function autoCaption(project, { max = 200, cta = process.env.ZERNIO_IG_CTA ?? 'Sígueme para más' } = {}) {
   const words = project?.words || [];
   const dur = project?.info?.duration;
   const keep = project?.cuts && dur ? keepFromCuts(project.cuts, dur).keep : null;

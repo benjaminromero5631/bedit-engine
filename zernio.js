@@ -11,7 +11,7 @@ export const zernioEnabled = () => !!key();
 const tz = () => process.env.ZERNIO_TZ || 'America/Santiago';
 const slotList = () => (process.env.ZERNIO_SLOTS || '12:00,19:00').split(',').map((s) => s.trim()).filter((s) => /^\d{1,2}:\d{2}$/.test(s));
 // TikTok lleva siempre la misma descripción (configurable con ZERNIO_TIKTOK_CAPTION; \n = salto de línea).
-const tiktokCaption = () => (process.env.ZERNIO_TIKTOK_CAPTION || 'ig: @benjaromerozl\n\n#claude #ia #inteligenciaartificial #chatgpt #negociosdigitales').replace(/\\n/g, '\n');
+const tiktokCaption = () => (process.env.ZERNIO_TIKTOK_CAPTION || 'ig: benjaromerozl\n\n#claude #ia #inteligenciaartificial #chatgpt #negociosdigitales').replace(/\\n/g, '\n');
 const platforms = () => (process.env.ZERNIO_PLATFORMS || 'instagram,tiktok').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 
 async function z(method, url, body) {

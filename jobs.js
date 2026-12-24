@@ -80,7 +80,7 @@ async function scheduleInZernio(id) {
   if (!job || job.zernio?.postId || job.zernio?.status === 'programando') return;
   await updateJob(id, { zernio: { status: 'programando' } });
   try {
-    const r = await scheduleVideo({ file: path.join(JOBS, id, 'final.mp4'), caption: job.caption || '' });
+    const r = await scheduleVideo({ file: path.join(JOBS, id, 'final.mp4'), caption: job.caption || '', publishNow: !!job.publishNow });
     await updateJob(id, { zernio: { status: 'programado', ...r } });
     const hora = new Date(r.scheduledFor).toLocaleString('es-CL', { timeZone: process.env.ZERNIO_TZ || 'America/Santiago', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     await notifyPhone({ title: 'Programado: ' + job.name, body: hora + ' · ' + r.platforms.join(' + '), tags: 'calendar' });

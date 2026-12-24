@@ -64,7 +64,7 @@ async function upload(file) {
 }
 
 /** Sube el video final y lo deja programado en el próximo horario libre. Devuelve {postId, scheduledFor, platforms}. */
-export async function scheduleVideo({ file, caption }) {
+export async function scheduleVideo({ file, caption, publishNow = false }) {
   const want = platforms();
   const acc = await z('GET', '/accounts');
   const list = (acc.accounts || acc || []).filter((a) => a.isActive !== false);
@@ -76,15 +76,14 @@ export async function scheduleVideo({ file, caption }) {
     const sc = await z('GET', '/posts?status=scheduled&limit=100');
     taken = (sc.posts || []).map((p) => Date.parse(p.scheduledFor)).filter(Number.isFinite);
   } catch { /* si falla la lectura, igual se programa */ }
-  const when = nextSlot(taken);
+  const when = publishNow ? new Date() : nextSlot(taken);
   const url = await upload(file);
   const body = {
     profileId: chosen[0].profileId,
     content: caption || '',
     mediaItems: [{ type: 'video', url }],
     platforms: chosen.map((a) => ({ platform: a.platform, accountId: a._id })),
-    scheduledFor: when.toISOString(),
-    timezone: tz(),
+    ...(publishNow ? { publishNow: true } : { scheduledFor: when.toISOString(), timezone: tz() }),
   };
   if (chosen.some((a) => a.platform === 'tiktok')) {
     body.tiktokSettings = {

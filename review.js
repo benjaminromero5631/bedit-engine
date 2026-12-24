@@ -355,7 +355,7 @@ function render(d) {
     '<input type="file" id="mFile" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.flac,video/mp4,video/quicktime,.mov" style="display:none">' +
     '<div class="legend" style="margin:6px 0 0">Click en una pista para aplicarla al toque (queda de fondo, bajo volumen, sin tapar tu voz). Dale play al video para escucharla ya mezclada. ★ = predeterminada para videos nuevos.</div>' +
     '<div class="mlist" id="mList"><span class="msg">Cargando…</span></div></div>';
-  if (d.zernioEnabled && st === 'pendiente') h += '<div class="panel" style="margin:10px 0"><b>📅 Al aprobar se programa solo en Instagram y TikTok (próximo horario libre)</b><textarea id="caption" rows="3" style="width:100%;margin-top:6px" placeholder="Texto del post (descripción)">' + esc(d.caption || '') + '</textarea></div>';
+  if (d.zernioEnabled && st === 'pendiente') h += '<div class="panel" style="margin:10px 0"><b>📅 Al aprobar se programa solo en Instagram y TikTok (próximo horario libre)</b><label style="display:block;margin-top:6px"><input type="checkbox" id="pubNow"> Publicar ahora (sin esperar el horario)</label><textarea id="caption" rows="3" style="width:100%;margin-top:6px" placeholder="Texto del post (descripción)">' + esc(d.caption || '') + '</textarea></div>';
   if (d.zernio) h += '<div class="legend" style="margin:6px 0">' + (d.zernio.status === 'programado' ? '📅 Programado: ' + esc(new Date(d.zernio.scheduledFor).toLocaleString('es-CL', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) + ' · ' + esc((d.zernio.platforms || []).join(' + ')) : (d.zernio.status === 'error' ? '⚠️ No se pudo programar en Zernio: ' + esc(d.zernio.error || '') : '⏳ Programando en Zernio…')) + '</div>';
   h += '<div class="bar">';
   if (st !== 'eliminado' && d.editable) h += '<button id="recutJob">✂ Cortes más fuertes</button>';
@@ -391,7 +391,7 @@ function render(d) {
   };
   var ap = document.getElementById('approve'), dl = document.getElementById('del'), rs = document.getElementById('restore');
   var publish = document.getElementById('publish'), unpublish = document.getElementById('unpublish');
-  if (ap) ap.onclick = function () { if (dirty && !confirm('Tienes cambios sin aplicar. ¿Aprobar igual el video actual?')) return; var cap = document.getElementById('caption'); if (cap && !cap.value.trim() && !confirm('No escribiste texto para el post. ¿Programar sin descripción?')) return; setState('aprobado', cap ? cap.value : undefined); };
+  if (ap) ap.onclick = function () { if (dirty && !confirm('Tienes cambios sin aplicar. ¿Aprobar igual el video actual?')) return; var cap = document.getElementById('caption'); if (cap && !cap.value.trim() && !confirm('No escribiste texto para el post. ¿Programar sin descripción?')) return; var pn = document.getElementById('pubNow'); setState('aprobado', cap ? cap.value : undefined, !!(pn && pn.checked)); };
   if (publish) publish.onclick = function () { setState('publicado'); };
   if (unpublish) unpublish.onclick = function () { setState('aprobado'); };
   if (dl) dl.onclick = function () { if (confirm('¿Mandar este video a Eliminados?')) setState('eliminado'); };
@@ -497,8 +497,8 @@ function setMode(m) {
   document.getElementById('m3').className = m === 'mover' ? 'on' : '';
 }
 
-function setState(s, caption) {
-  api('/jobs/' + cur + '/state', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(caption === undefined ? { state: s } : { state: s, caption: caption }) })
+function setState(s, caption, publishNow) {
+  api('/jobs/' + cur + '/state', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(caption === undefined ? { state: s } : { state: s, caption: caption, publishNow: !!publishNow }) })
     .then(function () { tab = s === 'eliminado' ? 'eliminado' : s; showList(); })
     .catch(function (e) { document.getElementById('info').textContent = 'Error: ' + e.message; });
 }

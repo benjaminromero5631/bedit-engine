@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
+import { keepFromCuts } from './cuts.js';
 
 const BASE = process.env.ZERNIO_BASE || 'https://zernio.com/api/v1';
 const key = () => process.env.ZERNIO_API_KEY || '';
@@ -97,4 +98,42 @@ export async function scheduleVideo({ file, caption, publishNow = false }) {
   const out = await z('POST', '/posts', body);
   const post = out.post || out;
   return { postId: post._id || post.id || null, scheduledFor: when.toISOString(), platforms: chosen.map((a) => a.platform) };
+}
+
+/** Descripción de Instagram automática: dos bloques con tus primeras frases habladas (máx. `max` caracteres entre ambos)
+ * y, si existe ZERNIO_IG_CTA, un CTA fijo al final. Usa solo palabras que quedan en el video final. */
+export function autoCaption(project, { max = 200, cta = process.env.ZERNIO_IG_CTA || '' } = {}) {
+  const words = project?.words || [];
+  const dur = project?.info?.duration;
+  const keep = project?.cuts && dur ? keepFromCuts(project.cuts, dur).keep : null;
+  const kept = (w) => {
+    if (w.x) return false;
+    if (!keep) return true;
+    const len = Math.max(w.end - w.start, 0.001);
+    const inside = keep.reduce((sum, k) => sum + Math.max(0, Math.min(w.end, k.e) - Math.max(w.start, k.s)), 0);
+    return w.k || inside / len >= 0.5;
+  };
+  const text = words.filter(kept).map((w) => String(w.text || '').trim()).filter(Boolean).join(' ')
+    .replace(/\s+([,.;:!?])/g, '$1').replace(/\s+/g, ' ').trim();
+  const cutAtWord = (t, n) => {
+    if (t.length <= n) return t;
+    const cut = t.slice(0, n - 1);
+    const sp = cut.lastIndexOf(' ');
+    return (sp > 20 ? cut.slice(0, sp) : cut).replace(/[\s,;:.\-–]+$/, '') + '…';
+  };
+  const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+  const sentences = (text.match(/[^.!?¿¡]*[.!?]+|[^.!?]+$/g) || []).map((x) => x.trim()).filter((x) => x.length > 1);
+  const blocks = [];
+  let used = 0;
+  for (const sRaw of sentences) {
+    if (blocks.length >= 2) break;
+    const room = max - used - (blocks.length ? 2 : 0);
+    if (sRaw.length <= room) { blocks.push(cap(sRaw)); used += sRaw.length + (blocks.length > 1 ? 2 : 0); continue; }
+    if (!blocks.length) blocks.push(cap(cutAtWord(sRaw, max)));
+    else if (room >= 30) blocks.push(cap(cutAtWord(sRaw, room)));
+    break;
+  }
+  if (!blocks.length && text) blocks.push(cap(cutAtWord(text, max)));
+  if (cta.trim()) blocks.push(cta.trim().replace(/\\n/g, '\n'));
+  return blocks.join('\n\n');
 }

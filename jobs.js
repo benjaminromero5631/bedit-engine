@@ -4,7 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { processJob, processJobRaw, rerenderJob, renderRawVersion } from './pipeline.js';
 import { concatClips } from './media.js';
-import { zernioEnabled, scheduleVideo } from './zernio.js';
+import { zernioEnabled, scheduleVideo, autoCaption } from './zernio.js';
 
 export const DATA = process.env.DATA_DIR || '/data';
 export const JOBS = path.join(DATA, 'jobs');
@@ -80,7 +80,12 @@ async function scheduleInZernio(id) {
   if (!job || job.zernio?.postId || job.zernio?.status === 'programando') return;
   await updateJob(id, { zernio: { status: 'programando' } });
   try {
-    const r = await scheduleVideo({ file: path.join(JOBS, id, 'final.mp4'), caption: job.caption || '', publishNow: !!job.publishNow });
+    let caption = (job.caption || '').trim();
+    if (!caption) {   // sin texto escrito a mano: se arma solo con las primeras frases del video
+      try { caption = autoCaption(JSON.parse(await fs.readFile(path.join(JOBS, id, 'project.json'), 'utf8'))); } catch (e) { console.error('autoCaption falló', e.message); }
+      if (caption) await updateJob(id, { caption });
+    }
+    const r = await scheduleVideo({ file: path.join(JOBS, id, 'final.mp4'), caption, publishNow: !!job.publishNow });
     await updateJob(id, { zernio: { status: 'programado', ...r } });
     const hora = new Date(r.scheduledFor).toLocaleString('es-CL', { timeZone: process.env.ZERNIO_TZ || 'America/Santiago', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     await notifyPhone({ title: 'Programado: ' + job.name, body: hora + ' · ' + r.platforms.join(' + '), tags: 'calendar' });

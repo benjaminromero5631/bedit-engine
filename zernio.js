@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { keepFromCuts } from './cuts.js';
+// En el contenedor cuts.js vive en ./core/; en el repo está en la raíz.
+const { keepFromCuts } = await import('./core/cuts.js').catch(() => import('./cuts.js'));
 
 const BASE = process.env.ZERNIO_BASE || 'https://zernio.com/api/v1';
 const key = () => process.env.ZERNIO_API_KEY || '';

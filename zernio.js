@@ -98,7 +98,8 @@ export async function scheduleVideo({ file, caption, publishNow = false, only = 
   const url = await upload(file);
   const body = {
     profileId: (chosen[0].profileId && typeof chosen[0].profileId === 'object') ? (chosen[0].profileId._id || chosen[0].profileId.id) : chosen[0].profileId,
-    content: caption || '',
+    // Si solo va a TikTok, el texto general también es el fijo de TikTok (así Instagram nunca se cuela en TikTok).
+    content: chosen.every((a) => a.platform === 'tiktok') ? tiktokCaption() : (caption || ''),
     mediaItems: [{ type: 'video', url }],
     platforms: chosen.map((a) => ({ platform: a.platform, accountId: a._id, ...(a.platform === 'tiktok' ? { customContent: tiktokCaption() } : {}) })),
     ...(publishNow ? { publishNow: true } : { scheduledFor: when.toISOString(), timezone: tz() }),

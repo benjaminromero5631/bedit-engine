@@ -81,7 +81,8 @@ async function scheduleInZernio(id) {
   await updateJob(id, { zernio: { status: 'programando' } });
   try {
     let caption = (job.caption || '').trim();
-    if (!caption) {   // sin texto escrito a mano: se arma solo con las primeras frases del video
+    const soloTikTok = Array.isArray(job.platforms) && job.platforms.length && job.platforms.every((x) => x === 'tiktok');
+    if (!caption && !soloTikTok) {   // sin texto escrito a mano: se arma solo con las primeras frases del video
       try { caption = autoCaption(JSON.parse(await fs.readFile(path.join(JOBS, id, 'project.json'), 'utf8'))); } catch (e) { console.error('autoCaption falló', e.message); }
       if (caption) await updateJob(id, { caption });
     }

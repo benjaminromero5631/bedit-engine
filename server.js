@@ -861,7 +861,7 @@ const server = http.createServer(async (req, res) => {
         const st = body.state;
         if (!['pendiente', 'aprobado', 'publicado', 'eliminado'].includes(st)) return send(res, 400, { error: 'Estado no válido' });
         if (['aprobado', 'publicado'].includes(st) && job.status !== 'listo') return send(res, 409, { error: 'Aún no está listo' });
-        if (st === 'aprobado') { const caption = typeof body.caption === 'string' ? body.caption.slice(0, 2200) : (job.caption || ''); const r = await approveJob(id, job, { published: false, deleted: false, caption, publishNow: body.publishNow === true, platforms: pickPlatforms(body.platforms), scheduleAt: pickAt(body.scheduleAt) }); return send(res, 200, { ok: true, state: st, exporting: r === 'exportando' }); }
+        if (st === 'aprobado') { const caption = typeof body.caption === 'string' ? body.caption.slice(0, 2200) : (job.caption || ''); const r = await approveJob(id, job, { published: false, deleted: false, caption, publishNow: body.publishNow === true, platforms: pickPlatforms(body.platforms), scheduleAt: pickAt(body.scheduleAt), ...(body.force === true ? { zernio: null } : {}) }); return send(res, 200, { ok: true, state: st, exporting: r === 'exportando' }); }
         await updateJob(id, { approved: ['aprobado', 'publicado'].includes(st), published: st === 'publicado', deleted: st === 'eliminado' });
         return send(res, 200, { ok: true, state: st });
       }

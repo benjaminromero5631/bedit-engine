@@ -4,6 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { processJob, processJobRaw, rerenderJob, renderRawVersion } from './pipeline.js';
 import { concatClips } from './media.js';
+import { zernioEnabled, scheduleVideo } from './zernio.js';
 
 export const DATA = process.env.DATA_DIR || '/data';
 export const JOBS = path.join(DATA, 'jobs');
@@ -64,10 +65,29 @@ export async function updateJob(id, patch) {
 
 /** Aviso de aprobado (webhook de n8n → Drive). Con gancho se manda recién cuando termina la exportación final. */
 export async function fireApproveHook(id, job) {
+  scheduleInZernio(id).catch((e) => console.error('zernio falló', e.message));
   const hook = process.env.APPROVE_WEBHOOK;
   if (!hook) return;
   try { await fetch(hook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, name: job.name, resultUrl: `/jobs/${id}/result` }), signal: AbortSignal.timeout(15000) }); }
   catch (e) { console.error('approve webhook falló', e.message); }
+}
+
+/** Programa el video aprobado en Zernio (Instagram + TikTok) una sola vez. */
+async function scheduleInZernio(id) {
+  if (!zernioEnabled()) return;
+  await new Promise((r) => setTimeout(r, 3000));   // deja que termine de guardarse el job tras la exportación final
+  const job = await readJob(id);
+  if (!job || job.zernio?.postId || job.zernio?.status === 'programando') return;
+  await updateJob(id, { zernio: { status: 'programando' } });
+  try {
+    const r = await scheduleVideo({ file: path.join(JOBS, id, 'final.mp4'), caption: job.caption || '' });
+    await updateJob(id, { zernio: { status: 'programado', ...r } });
+    const hora = new Date(r.scheduledFor).toLocaleString('es-CL', { timeZone: process.env.ZERNIO_TZ || 'America/Santiago', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    await notifyPhone({ title: 'Programado: ' + job.name, body: hora + ' · ' + r.platforms.join(' + '), tags: 'calendar' });
+  } catch (e) {
+    await updateJob(id, { zernio: { status: 'error', error: String(e.message).slice(0, 300) } });
+    await notifyPhone({ title: 'No se pudo programar: ' + job.name, body: String(e.message).slice(0, 200), tags: 'warning' });
+  }
 }
 
 export async function enqueue(id, kind = 'process', project = null) {

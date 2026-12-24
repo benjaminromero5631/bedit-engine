@@ -12,6 +12,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import Busboy from 'busboy';
+import { zernioEnabled } from './zernio.js';
 import { fireApproveHook, initDirs, createJob, updateJob, enqueue, cancelJob, readJob, recover, cleanup, listMusic, musicByName, getDefaultMusic, setDefaultMusic, pickMusic, pickWordCardDefault, push, notifyPhone, countPendingApprovals, JOBS, MUSIC, BROLL } from './jobs.js';
 import { addBroll, brollFile, deleteBroll, listBroll, suggestBroll } from './broll.js';
 import { initPhraseBroll, listPhraseClips, phraseClipFile, addPhraseClip, phraseFileDigest, updatePhraseClipTags, updatePhraseClipTagsBatch, deletePhraseClip, createPhraseDraft, listPhraseDrafts, getPhraseDraft, phraseDraftBaseFile, editPhraseDraft, editQueuedPhrase, applyPhraseDraftMusic, applyPhraseDraftTypography, regeneratePhraseDraft, setPhraseDraftState, removePhraseDraft, phraseDraftFile } from './phraseBroll.js';
@@ -165,8 +166,8 @@ async function approveJob(id, job, extra = {}) {
       return 'exportando';
     }
   }
-  await updateJob(id, { ...extra, approved: true });
-  await fireApproveHook(id, job);
+  const fresh = await updateJob(id, { ...extra, approved: true });
+  await fireApproveHook(id, fresh || job);
   return 'aprobado';
 }
 
@@ -681,7 +682,7 @@ const server = http.createServer(async (req, res) => {
         try { project = JSON.parse(await fsp.readFile(path.join(dir, 'project.json'), 'utf8')); } catch {}
         const out = { id, name: pub.name, status: pub.status, progress: pub.progress, error: pub.error, kind: pub.kind, lastRenderCancelled: !!pub.lastRenderCancelled, approved: !!pub.approved, published: !!pub.published, deleted: !!pub.deleted, editable: false, words: [], duration: 0, manualCuts: [],
           musicOff: pub.options?.music === false, musicName: pub.options?.musicName ?? (pub.stats?.musicName ?? null), brollEvents: [], brollClips: [], brollSuggestions: [],
-          wordCardEnabled: pub.options?.wordCard !== false, raw: pub.raw || null };
+          wordCardEnabled: pub.options?.wordCard !== false, raw: pub.raw || null, zernioEnabled: zernioEnabled(), zernio: pub.zernio || null, caption: pub.caption || '' };
         if (project) {
           out.duration = project.info.duration;
           out.hook = project.hook || null; out.hookError = project.hookError || null;
@@ -858,13 +859,14 @@ const server = http.createServer(async (req, res) => {
         const st = body.state;
         if (!['pendiente', 'aprobado', 'publicado', 'eliminado'].includes(st)) return send(res, 400, { error: 'Estado no válido' });
         if (['aprobado', 'publicado'].includes(st) && job.status !== 'listo') return send(res, 409, { error: 'Aún no está listo' });
-        if (st === 'aprobado') { const r = await approveJob(id, job, { published: false, deleted: false }); return send(res, 200, { ok: true, state: st, exporting: r === 'exportando' }); }
+        if (st === 'aprobado') { const caption = typeof body.caption === 'string' ? body.caption.slice(0, 2200) : (job.caption || ''); const r = await approveJob(id, job, { published: false, deleted: false, caption }); return send(res, 200, { ok: true, state: st, exporting: r === 'exportando' }); }
         await updateJob(id, { approved: ['aprobado', 'publicado'].includes(st), published: st === 'publicado', deleted: st === 'eliminado' });
         return send(res, 200, { ok: true, state: st });
       }
       if (sub === 'approve' && req.method === 'POST') {
         if (job.status !== 'listo') return send(res, 409, { error: 'Aún no está listo' });
-        const r = await approveJob(id, job, { published: false });
+        let ab = {}; try { ab = JSON.parse((await readBody(req)).toString('utf8') || '{}'); } catch { /* sin cuerpo */ }
+        const r = await approveJob(id, job, { published: false, caption: typeof ab.caption === 'string' ? ab.caption.slice(0, 2200) : (job.caption || '') });
         return send(res, 200, { ok: true, exporting: r === 'exportando' });
       }
       if (sub === 'envelope' && req.method === 'GET') {

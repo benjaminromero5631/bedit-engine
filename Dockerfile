@@ -20,7 +20,7 @@ RUN for i in 1 2 3; do \
 # Los archivos están sueltos en el repo; aquí se ordenan en sus carpetas
 RUN mkdir -p src/core python fonts models
 COPY cuts.js config.js draw.js plan.js ./src/core/
-COPY server.js jobs.js pipeline.js render.js media.js transcribe.js fonts.js review.js broll.js phraseBroll.js phraseBrollReview.js conversacion.js conversacionRender.js conversacionReview.js hookRender.js ./src/
+COPY server.js jobs.js pipeline.js render.js media.js transcribe.js fonts.js review.js broll.js phraseBroll.js phraseBrollReview.js conversacion.js conversacionRender.js conversacionReview.js hookRender.js zernio.js ./src/
 COPY transcribe.py hook.py ./python/
 COPY *.woff2 ./fonts/
 COPY *.ttf ./fonts/

@@ -84,3 +84,9 @@ B Edit es el sistema personal de edición automática de videos cortos verticale
 - Causa: Whisper dio "eh" 0,92 s (muletilla larga) y "leer" solo 50 ms; el resto de "leer" quedaba sin palabra y se cortaba.
 - plan.js: palabras de ≥3 letras con duración implausible (<0,07 s por letra) se extienden hasta ese mínimo (máx 0,5 s, sin pasar a la siguiente palabra) antes de calcular cortes.
 - Muletillas (las "eh" grises) ahora son clicables en /review: tocar = recuperar su audio (`fillersKeep` en POST /jobs/:id/edit → `f.k` en project.fillers; planFromWords no las corta).
+
+## 2026-12-24 — Programar en Zernio al aprobar
+- zernio.js (nuevo, copiado en el Dockerfile): al aprobar un video se sube el final.mp4 a Zernio (presign + PUT) y se programa en Instagram + TikTok en el próximo horario fijo libre. Se activa solo si existe `ZERNIO_API_KEY`.
+- Env: `ZERNIO_API_KEY` (obligatoria), `ZERNIO_SLOTS` (def. "12:00,19:00"), `ZERNIO_TZ` (def. America/Santiago), `ZERNIO_PLATFORMS` (def. "instagram,tiktok"), `ZERNIO_BASE` (solo pruebas).
+- Flujo: review.js muestra un cuadro de texto (descripción) al aprobar → POST /jobs/:id/state {state:'aprobado', caption}; con gancho se programa al terminar la exportación final (fireApproveHook → scheduleInZernio). Estado en job.zernio {status, postId, scheduledFor, platforms|error}; aviso por ntfy.
+- Pendiente verificar con cuenta real: que Instagram publique el video como Reel (Zernio no documenta un tipo "reel").

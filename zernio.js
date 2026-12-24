@@ -10,6 +10,8 @@ const key = () => process.env.ZERNIO_API_KEY || '';
 export const zernioEnabled = () => !!key();
 const tz = () => process.env.ZERNIO_TZ || 'America/Santiago';
 const slotList = () => (process.env.ZERNIO_SLOTS || '12:00,19:00').split(',').map((s) => s.trim()).filter((s) => /^\d{1,2}:\d{2}$/.test(s));
+// TikTok lleva siempre la misma descripción (configurable con ZERNIO_TIKTOK_CAPTION; \n = salto de línea).
+const tiktokCaption = () => (process.env.ZERNIO_TIKTOK_CAPTION || 'ig: @benjaromerozl\n\n#claude #ia #inteligenciaartificial #chatgpt #negociosdigitales').replace(/\\n/g, '\n');
 const platforms = () => (process.env.ZERNIO_PLATFORMS || 'instagram,tiktok').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 
 async function z(method, url, body) {
@@ -82,7 +84,7 @@ export async function scheduleVideo({ file, caption, publishNow = false }) {
     profileId: (chosen[0].profileId && typeof chosen[0].profileId === 'object') ? (chosen[0].profileId._id || chosen[0].profileId.id) : chosen[0].profileId,
     content: caption || '',
     mediaItems: [{ type: 'video', url }],
-    platforms: chosen.map((a) => ({ platform: a.platform, accountId: a._id })),
+    platforms: chosen.map((a) => ({ platform: a.platform, accountId: a._id, ...(a.platform === 'tiktok' ? { customContent: tiktokCaption() } : {}) })),
     ...(publishNow ? { publishNow: true } : { scheduledFor: when.toISOString(), timezone: tz() }),
   };
   if (chosen.some((a) => a.platform === 'tiktok')) {

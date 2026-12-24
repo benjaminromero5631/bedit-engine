@@ -67,8 +67,9 @@ async function upload(file) {
 }
 
 /** Sube el video final y lo deja programado en el próximo horario libre. Devuelve {postId, scheduledFor, platforms}. */
-export async function scheduleVideo({ file, caption, publishNow = false }) {
-  const want = platforms();
+export async function scheduleVideo({ file, caption, publishNow = false, only = null }) {
+  const want = (Array.isArray(only) && only.length) ? platforms().filter((p) => only.includes(p)) : platforms();
+  if (!want.length) throw new Error('No hay redes elegidas');
   const acc = await z('GET', '/accounts');
   const list = (acc.accounts || acc || []).filter((a) => a.isActive !== false);
   const chosen = want.map((p) => list.find((a) => a.platform === p)).filter(Boolean);

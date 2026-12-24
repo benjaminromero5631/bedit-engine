@@ -40,6 +40,12 @@ function localToUtc(y, m, d, hh, mm, zone) {
 
 /** Próxima ocurrencia de una hora puntual "HH:MM" (hora de ZERNIO_TZ), a ≥5 min de ahora. */
 export function nextAt(hhmm, now = new Date()) {
+  const full = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})$/.exec(String(hhmm || ''));   // fecha exacta: "2026-12-26 19:00"
+  if (full) {
+    const t = localToUtc(+full[1], +full[2], +full[3], +full[4], +full[5], tz());
+    if (t.getTime() < now.getTime() + 5 * 60000) throw new Error('Esa fecha y hora ya pasó: ' + hhmm);
+    return t;
+  }
   const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || ''));
   if (!m || +m[1] > 23 || +m[2] > 59) throw new Error('Hora no válida: ' + hhmm);
   const f = new Intl.DateTimeFormat('en-CA', { timeZone: tz(), year: 'numeric', month: '2-digit', day: '2-digit' });

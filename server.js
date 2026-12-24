@@ -172,7 +172,7 @@ async function approveJob(id, job, extra = {}) {
 }
 
 const pickPlatforms = (a) => { const l = (Array.isArray(a) ? a : []).filter((x) => ['instagram', 'tiktok'].includes(x)); return l.length ? l : null; };
-const pickAt = (v) => (/^\d{1,2}:\d{2}$/.test(String(v || '')) ? String(v) : null);
+const pickAt = (v) => (/^(\d{4}-\d{2}-\d{2}[ T])?\d{1,2}:\d{2}$/.test(String(v || '')) ? String(v) : null);
 const safeName = (s) => String(s || 'video').replace(/\.[^.]+$/, '').replace(/[^\w\-. áéíóúñÁÉÍÓÚÑ]/g, '_').slice(0, 80);
 
 const server = http.createServer(async (req, res) => {

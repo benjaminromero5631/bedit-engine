@@ -85,7 +85,7 @@ async function scheduleInZernio(id) {
       try { caption = autoCaption(JSON.parse(await fs.readFile(path.join(JOBS, id, 'project.json'), 'utf8'))); } catch (e) { console.error('autoCaption falló', e.message); }
       if (caption) await updateJob(id, { caption });
     }
-    const r = await scheduleVideo({ file: path.join(JOBS, id, 'final.mp4'), caption, publishNow: !!job.publishNow, only: job.platforms || null });
+    const r = await scheduleVideo({ file: path.join(JOBS, id, 'final.mp4'), caption, publishNow: !!job.publishNow, only: job.platforms || null, at: job.scheduleAt || null });
     await updateJob(id, { published: true, zernio: { status: 'programado', ...r } });   // sale de "Listos" a "Publicados" para no repetirlo
     const hora = new Date(r.scheduledFor).toLocaleString('es-CL', { timeZone: process.env.ZERNIO_TZ || 'America/Santiago', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     await notifyPhone({ title: 'Programado: ' + job.name, body: hora + ' · ' + r.platforms.join(' + '), tags: 'calendar' });

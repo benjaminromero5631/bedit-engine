@@ -37,6 +37,19 @@ function localToUtc(y, m, d, hh, mm, zone) {
   return new Date(guess - tzOffsetMs(zone, new Date(t)));
 }
 
+/** Próxima ocurrencia de una hora puntual "HH:MM" (hora de ZERNIO_TZ), a ≥5 min de ahora. */
+export function nextAt(hhmm, now = new Date()) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || ''));
+  if (!m || +m[1] > 23 || +m[2] > 59) throw new Error('Hora no válida: ' + hhmm);
+  const f = new Intl.DateTimeFormat('en-CA', { timeZone: tz(), year: 'numeric', month: '2-digit', day: '2-digit' });
+  for (let add = 0; add < 3; add++) {
+    const [y, mo, d] = f.format(new Date(now.getTime() + add * 86400000)).split('-').map(Number);
+    const t = localToUtc(y, mo, d, +m[1], +m[2], tz());
+    if (t.getTime() >= now.getTime() + 5 * 60000) return t;
+  }
+  throw new Error('No se pudo calcular la hora');
+}
+
 /** Primer horario fijo libre (futuro, a ≥15 min de ahora y a ≥10 min de otro post ya programado). */
 export function nextSlot(taken = [], now = new Date()) {
   const zone = tz();
@@ -67,7 +80,7 @@ async function upload(file) {
 }
 
 /** Sube el video final y lo deja programado en el próximo horario libre. Devuelve {postId, scheduledFor, platforms}. */
-export async function scheduleVideo({ file, caption, publishNow = false, only = null }) {
+export async function scheduleVideo({ file, caption, publishNow = false, only = null, at = null }) {
   const want = (Array.isArray(only) && only.length) ? platforms().filter((p) => only.includes(p)) : platforms();
   if (!want.length) throw new Error('No hay redes elegidas');
   const acc = await z('GET', '/accounts');
@@ -80,7 +93,7 @@ export async function scheduleVideo({ file, caption, publishNow = false, only = 
     const sc = await z('GET', '/posts?status=scheduled&limit=100');
     taken = (sc.posts || []).map((p) => Date.parse(p.scheduledFor)).filter(Number.isFinite);
   } catch { /* si falla la lectura, igual se programa */ }
-  const when = publishNow ? new Date() : nextSlot(taken);
+  const when = publishNow ? new Date() : (at ? nextAt(at) : nextSlot(taken));
   const url = await upload(file);
   const body = {
     profileId: (chosen[0].profileId && typeof chosen[0].profileId === 'object') ? (chosen[0].profileId._id || chosen[0].profileId.id) : chosen[0].profileId,

@@ -172,6 +172,7 @@ async function approveJob(id, job, extra = {}) {
 }
 
 const pickPlatforms = (a) => { const l = (Array.isArray(a) ? a : []).filter((x) => ['instagram', 'tiktok'].includes(x)); return l.length ? l : null; };
+const pickAt = (v) => (/^\d{1,2}:\d{2}$/.test(String(v || '')) ? String(v) : null);
 const safeName = (s) => String(s || 'video').replace(/\.[^.]+$/, '').replace(/[^\w\-. áéíóúñÁÉÍÓÚÑ]/g, '_').slice(0, 80);
 
 const server = http.createServer(async (req, res) => {
@@ -860,14 +861,14 @@ const server = http.createServer(async (req, res) => {
         const st = body.state;
         if (!['pendiente', 'aprobado', 'publicado', 'eliminado'].includes(st)) return send(res, 400, { error: 'Estado no válido' });
         if (['aprobado', 'publicado'].includes(st) && job.status !== 'listo') return send(res, 409, { error: 'Aún no está listo' });
-        if (st === 'aprobado') { const caption = typeof body.caption === 'string' ? body.caption.slice(0, 2200) : (job.caption || ''); const r = await approveJob(id, job, { published: false, deleted: false, caption, publishNow: body.publishNow === true, platforms: pickPlatforms(body.platforms) }); return send(res, 200, { ok: true, state: st, exporting: r === 'exportando' }); }
+        if (st === 'aprobado') { const caption = typeof body.caption === 'string' ? body.caption.slice(0, 2200) : (job.caption || ''); const r = await approveJob(id, job, { published: false, deleted: false, caption, publishNow: body.publishNow === true, platforms: pickPlatforms(body.platforms), scheduleAt: pickAt(body.scheduleAt) }); return send(res, 200, { ok: true, state: st, exporting: r === 'exportando' }); }
         await updateJob(id, { approved: ['aprobado', 'publicado'].includes(st), published: st === 'publicado', deleted: st === 'eliminado' });
         return send(res, 200, { ok: true, state: st });
       }
       if (sub === 'approve' && req.method === 'POST') {
         if (job.status !== 'listo') return send(res, 409, { error: 'Aún no está listo' });
         let ab = {}; try { ab = JSON.parse((await readBody(req)).toString('utf8') || '{}'); } catch { /* sin cuerpo */ }
-        const r = await approveJob(id, job, { published: false, caption: typeof ab.caption === 'string' ? ab.caption.slice(0, 2200) : (job.caption || ''), publishNow: ab.publishNow === true, platforms: pickPlatforms(ab.platforms) });
+        const r = await approveJob(id, job, { published: false, caption: typeof ab.caption === 'string' ? ab.caption.slice(0, 2200) : (job.caption || ''), publishNow: ab.publishNow === true, platforms: pickPlatforms(ab.platforms), scheduleAt: pickAt(ab.scheduleAt) });
         return send(res, 200, { ok: true, exporting: r === 'exportando' });
       }
       if (sub === 'envelope' && req.method === 'GET') {

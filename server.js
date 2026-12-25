@@ -722,7 +722,7 @@ const server = http.createServer(async (req, res) => {
         let project = null;
         try { project = JSON.parse(await fsp.readFile(path.join(dir, 'project.json'), 'utf8')); } catch {}
         const out = { id, name: pub.name, label: pub.label || '', status: pub.status, progress: pub.progress, error: pub.error, kind: pub.kind, lastRenderCancelled: !!pub.lastRenderCancelled, approved: !!pub.approved, published: !!pub.published, deleted: !!pub.deleted, editable: false, words: [], duration: 0, manualCuts: [],
-          musicOff: pub.options?.music === false, musicName: pub.options?.musicName ?? (pub.stats?.musicName ?? null), musicStart: pub.options?.musicStart || 0, protect: [], brollEvents: [], brollClips: [], brollSuggestions: [],
+          musicOff: pub.options?.music === false, musicName: pub.options?.musicName ?? (pub.stats?.musicName ?? null), musicStart: pub.options?.musicStart || 0, musicBelow: pub.options?.musicBelow || 0, protect: [], brollEvents: [], brollClips: [], brollSuggestions: [],
           wordCardEnabled: pub.options?.wordCard !== false, raw: pub.raw || null, zernioEnabled: zernioEnabled(), zernio: pub.zernio || null, caption: pub.caption || '' };
         if (project) {
           out.duration = project.info.duration;
@@ -896,9 +896,13 @@ const server = http.createServer(async (req, res) => {
         const startRaw = Number(body.musicStart);
         const musicStart = name && Number.isFinite(startRaw) && startRaw > 0 ? Math.min(startRaw, 3600) : 0;
         if (music && musicStart) music = { ...music, start: musicStart };
+        const belowRaw = body.musicBelow === undefined ? Number(job.options?.musicBelow) : Number(body.musicBelow);
+        const musicBelow = name && Number.isFinite(belowRaw) && belowRaw > 0 ? Math.max(10, Math.min(45, belowRaw)) : 0;
+        if (music && musicBelow) music = { ...music, below: musicBelow };
         try { await applyMusicOnly({ dir, outDur, music }); }
         catch (e) { return send(res, 500, { error: e.message }); }
-        const nextOptions = { ...job.options, musicName: name || undefined, music: name ? true : false, musicStart: musicStart || undefined };
+        const nextOptions = { ...job.options, musicName: name || undefined, music: name ? true : false, musicStart: musicStart || undefined, musicBelow: musicBelow || undefined };
+        if (!musicBelow) delete nextOptions.musicBelow;
         if (!name) delete nextOptions.musicName;
         if (!musicStart) delete nextOptions.musicStart;
         await updateJob(id, { options: nextOptions, stats: { ...job.stats, musicName: music?.name || null } });

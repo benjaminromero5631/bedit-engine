@@ -453,7 +453,7 @@ function render(d) {
   h += '<div class="music"><div class="mhead"><b>🎵 Música</b><button id="mUp">Subir canción</button></div>' +
     '<input type="file" id="mFile" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.flac,video/mp4,video/quicktime,.mov" style="display:none">' +
     '<div class="legend" style="margin:6px 0 0">Click en una pista para aplicarla al toque (queda de fondo, bajo volumen, sin tapar tu voz). Dale play al video para escucharla ya mezclada. ★ = predeterminada para videos nuevos. ✂ = cortar el inicio y/o el final de la canción (permanente). Al subir una canción nueva te deja elegir desde dónde empieza y dónde termina.</div>' +
-    '<div class="mlist" id="mList"><span class="msg">Cargando…</span></div></div>';
+    '<div class="mlist" id="mList"><span class="msg">Cargando…</span></div><div id="mVol" style="margin-top:6px"></div></div>';
   if (d.zernioEnabled && st === 'pendiente') h += '<div class="panel" style="margin:10px 0"><b>📅 Al aprobar se programa solo en Instagram y TikTok (próximo horario libre)</b><div style="margin-top:6px">Publicar en: <label><input type="checkbox" id="pfIg" checked> Instagram</label> <label><input type="checkbox" id="pfTt" checked> TikTok</label> · Hora (opcional): <input type="time" id="schedAt"><label style="display:block;margin-top:4px"><input type="checkbox" id="ttDraft"> Enviar a borradores de TikTok (elegir la música en la app)</label></div><label style="display:block;margin-top:6px"><input type="checkbox" id="pubNow"> Publicar ahora (sin esperar el horario)</label><textarea id="caption" rows="3" style="width:100%;margin-top:6px" placeholder="Opcional: si lo dejas vacío, el texto de Instagram se arma solo con tus primeras frases">' + esc(d.caption || '') + '</textarea></div>';
   if (d.zernioEnabled && st === 'aprobado' && !(d.zernio && (d.zernio.postId || d.zernio.status === 'programando'))) h += '<div class="panel" style="margin:10px 0"><b>📅 Este video aún no está en redes</b><div style="margin-top:6px">Publicar en: <label><input type="checkbox" id="pfIg" checked> Instagram</label> <label><input type="checkbox" id="pfTt" checked> TikTok</label> · Hora (opcional): <input type="time" id="schedAt"><label style="display:block;margin-top:4px"><input type="checkbox" id="ttDraft"> Enviar a borradores de TikTok (elegir la música en la app)</label></div><label style="display:block;margin-top:6px"><input type="checkbox" id="pubNow"> Publicar ahora (sin esperar el horario)</label><textarea id="caption" rows="3" style="width:100%;margin-top:6px" placeholder="Opcional: vacío = se arma solo con tus primeras frases (TikTok lleva siempre el texto fijo)">' + esc(d.caption || '') + '</textarea><button class="pri" id="schedNow" style="margin-top:6px">Programar en Instagram + TikTok</button></div>';
   if (d.zernio) h += '<div class="legend" style="margin:6px 0">' + (d.zernio.status === 'programado' ? '📅 Programado: ' + esc(new Date(d.zernio.scheduledFor).toLocaleString('es-CL', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) + ' · ' + esc((d.zernio.platforms || []).join(' + ')) : (d.zernio.status === 'error' ? '⚠️ No se pudo programar en Zernio: ' + esc(d.zernio.error || '') : '⏳ Programando en Zernio…')) + '</div>';
@@ -1036,6 +1036,23 @@ function loadMusicList(d) {
     });
     if (!tracks.length) h += '<span class="msg">Sube tu primera canción.</span>';
     box.innerHTML = h;
+    var vb = document.getElementById('mVol');
+    if (vb) {
+      var cur0 = d.musicBelow || 26;
+      vb.innerHTML = sel === null ? '' : '<label>Volumen de la música: <b id="mVolTxt"></b> <input type="range" id="mVolR" min="14" max="40" step="1" value="' + (54 - cur0) + '" style="width:160px;vertical-align:middle"></label> <span class="msg" id="mVolMsg"></span>';
+      var rg = document.getElementById('mVolR');
+      if (rg) {
+        var label = function () { var lv = 54 - Number(rg.value); document.getElementById('mVolTxt').textContent = Math.round((Number(rg.value) - 14) / 26 * 100) + '%'; return lv; };
+        label();
+        rg.oninput = label;
+        rg.onchange = function () {
+          var below = label(), msg = document.getElementById('mVolMsg'); msg.textContent = 'Aplicando…';
+          api('/jobs/' + cur + '/music', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ musicName: sel, musicBelow: below }) })
+            .then(function () { d.musicBelow = below; msg.textContent = 'Listo ✓ (recarga el video para oírlo)'; var vv = document.getElementById('v'); if (vv) { var t = vv.currentTime; vv.load(); vv.onloadedmetadata = function () { vv.currentTime = t; }; } })
+            .catch(function (e) { msg.textContent = 'Error: ' + e.message; });
+        };
+      }
+    }
     Array.prototype.forEach.call(box.querySelectorAll('[data-pick]'), function (el) {
       el.onclick = function (ev) {
         if (ev.target.closest('[data-star],[data-del],[data-cut]')) return;
@@ -1072,7 +1089,7 @@ function loadMusicList(d) {
 function pickMusic(d, name) {
   var box = document.getElementById('mList');
   if (box) box.innerHTML = '<span class="msg">Aplicando…</span>';
-  api('/jobs/' + cur + '/music', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ musicName: name }) })
+  api('/jobs/' + cur + '/music', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ musicName: name, musicBelow: (d && d.musicBelow) || undefined }) })
     .then(function () { openJob(cur); })
     .catch(function (e) { alert('Error: ' + e.message); loadMusicList(d); });
 }

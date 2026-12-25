@@ -111,3 +111,4 @@ B Edit es el sistema personal de edición automática de videos cortos verticale
 - 2026-12-25: música 3 dB más baja (MUSIC_BELOW_DB 18→21).
 - 2026-12-25: etiqueta libre por video (job.label): POST /jobs/:id/label, caja en la pantalla de revisión (guarda al salir/Enter), se ve en la lista (🏷) y persiste en jobs.
 - 2026-12-25: gancho variado: hook.py detect sortea (seed aleatoria desde hookRender.detectHook) entre las mejores tomas más quietas de cada plano (antes siempre la más quieta → todos iguales); sin gancho aparte limita a la parte inicial (0.35·dur). Probado con áreas sintéticas: 8 semillas → 8 combinaciones distintas.
+- 2026-12-25: volumen de la música: default 26 dB bajo la voz (antes 21) + control por video (slider en panel Música, POST /jobs/:id/music {musicBelow}, options.musicBelow persiste en re-renders; aplica rápido con applyMusicOnly).

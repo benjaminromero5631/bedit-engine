@@ -281,6 +281,7 @@ async function pump() {
       }
       let music = job.options.music === false ? null : (await musicByName(job.options.musicName || (job.kind === 'rerender' ? job.stats?.musicName : null))) || (await pickMusic());
       if (music && Number(job.options.musicStart) > 0) music = { ...music, start: Number(job.options.musicStart) };
+      if (music && Number(job.options.musicBelow) > 0) music = { ...music, below: Number(job.options.musicBelow) };
       let stats;
       if (job.kind === 'rerender') {
         const project = JSON.parse(await fs.readFile(path.join(dir, 'project_in.json'), 'utf8'));

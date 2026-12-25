@@ -12,7 +12,7 @@ import { run, lowPriority, alignFilter, measureLoudnorm, integratedLufs } from '
 
 const FPS = 30;
 const W = PRESET.output.width, H = PRESET.output.height;
-const MUSIC_BELOW_DB = Number(process.env.MUSIC_BELOW_DB || 21);   // la música queda así de dB bajo la voz
+const MUSIC_BELOW_DB = Number(process.env.MUSIC_BELOW_DB || 26);   // la música queda así de dB bajo la voz
 const f4 = (x) => Number(x).toFixed(5);
 
 /** Tramos que se quedan, alineados a la grilla de 30 fps (video y audio quedan con el mismo largo exacto). */
@@ -122,7 +122,8 @@ export async function buildVoice(dir, input, info, q, voice = path.join(dir, 'vo
 export async function musicAudioFilter(music, outDur, voiceLabel, musicIdx) {
   if (!music) return { filter: `[${voiceLabel}]aresample=48000,aformat=channel_layouts=stereo,anull[aout]`, musicArgs: [] };
   const mm = await measureLoudnorm(music.path);
-  const gain = Math.max(-30, Math.min(30, -14 - MUSIC_BELOW_DB - Number(mm.input_i)));
+  const below = Number.isFinite(Number(music.below)) && Number(music.below) > 0 ? Number(music.below) : MUSIC_BELOW_DB;
+  const gain = Math.max(-45, Math.min(30, -14 - below - Number(mm.input_i)));
   const musicArgs = [...(music.start > 0 ? ['-ss', f4(music.start)] : []), '-stream_loop', '-1', '-i', music.path];
   const filter = `[${musicIdx}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:${f4(outDur)},asetpts=PTS-STARTPTS,volume=${gain.toFixed(2)}dB,`
     + `afade=t=in:st=0:d=0.01,afade=t=out:st=${f4(Math.max(0, outDur - 1))}:d=1[m];`

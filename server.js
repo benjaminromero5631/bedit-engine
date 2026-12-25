@@ -3,6 +3,7 @@ import { editJob, strengthenJobCuts, updateHookProject } from './pipeline.js';
 import { applyMusicOnly, quantizeKeep } from './render.js';
 import { probe, run } from './media.js';
 import { REVIEW_HTML } from './review.js';
+import { HOOK_SECONDS } from './hookRender.js';
 import { PHRASE_BROLL_HTML } from './phraseBrollReview.js';
 import { CONVERSACION_HTML } from './conversacionReview.js';
 import http from 'node:http';
@@ -720,6 +721,7 @@ const server = http.createServer(async (req, res) => {
         if (project) {
           out.duration = project.info.duration;
           out.hook = project.hook || null; out.hookError = project.hookError || null;
+          out.hookOffset = project.hook ? HOOK_SECONDS : 0;
           out.manualCuts = project.manualCuts || [];
           const { keep: rawKeep } = keepFromCuts(project.cuts || [], project.info.duration);
           // La revisión debe usar los mismos límites por cuadro que el MP4 final.
@@ -915,7 +917,8 @@ const server = http.createServer(async (req, res) => {
         const n = Math.floor(pcm.length / 4);
         const audio = new Float32Array(n);
         for (let i = 0; i < n; i++) audio[i] = pcm.readFloatLE(i * 4);
-        const hop = 0.05;
+        const hopQ = Number(url.searchParams.get('hop'));
+        const hop = Number.isFinite(hopQ) && hopQ >= 0.01 && hopQ <= 0.1 ? hopQ : 0.05;
         const db = frameDb(audio, 16000, hop);
         const values = Array.from(db, (d) => Math.round(Math.max(0, Math.min(1, (d + 60) / 54)) * 100) / 100);
         return send(res, 200, { hop, values });

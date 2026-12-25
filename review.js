@@ -111,6 +111,64 @@ try { TOKEN = localStorage.getItem('bedit_token') || ''; } catch (e) {}
 var app = document.getElementById('app');
 var cur = null, fkeep = {}, removed = {}, restored = {}, edits = {}, times = {}, manualCuts = [], words = [], poll = null, rawPoll = null, dirty = false, tab = 'pendiente', mode = 'quitar', lastJobs = [], listNotice = '', brollClips = [], brollSuggestions = [], brollEvents = [], brollPreviewEvent = null, multiFiles = [], nvHookFile = null, nvBodyFile = null, nvTitleDraft = '', nvQueue = [], nvBusy = false, nvRefreshHook = function () {};
 var tlPxPerSec = 0, tlDur = 0, tlKeep = [], hookOff = 0;
+var pvMode = false, pvOrig = '', pvStop = 0, pvRaf = 0;
+function srcTimeOf(p) { return pvMode ? p.currentTime : sourceAtOutput(Math.max(0, p.currentTime - hookOff)); }
+function pvKeep() {
+  var keep = (tlKeep || []).map(function (k) { return { s: k.s, e: k.e }; });
+  var subs = manualCuts.map(function (c) { return [c.s, c.e]; });
+  words.forEach(function (w) { if (w.i >= 0 && removed[w.i]) subs.push([w.start, w.end]); });
+  subs.forEach(function (x) {
+    var out = [];
+    keep.forEach(function (k) {
+      if (x[1] <= k.s || x[0] >= k.e) out.push(k);
+      else { if (x[0] > k.s) out.push({ s: k.s, e: x[0] }); if (x[1] < k.e) out.push({ s: x[1], e: k.e }); }
+    });
+    keep = out;
+  });
+  return keep.filter(function (k) { return k.e - k.s > 0.02; }).sort(function (a, b) { return a.s - b.s; });
+}
+function pvSetBtn() {
+  var b = document.getElementById('pvToggle'), m = document.getElementById('tlMarkMsg');
+  if (b) b.textContent = pvMode ? '↩ Volver al video final' : '👁 Ver con mis cortes (vista previa al instante)';
+  if (m && pvMode) m.textContent = 'Vista previa: video original con tus cortes aplicados (sin subtítulos ni música). Para el resultado final, pulsa Aplicar.';
+}
+function pvEnter(then) {
+  var p = document.getElementById('v'); if (!p) return;
+  function go() { if (then) then(p); pvLoop(); }
+  if (pvMode) { go(); return; }
+  pvOrig = p.getAttribute('src'); pvMode = true; pvSetBtn();
+  p.addEventListener('loadedmetadata', go, { once: true });
+  p.src = '/jobs/' + cur + '/input?t=' + encodeURIComponent(TOKEN);
+  p.load();
+}
+function pvExit() {
+  var p = document.getElementById('v'); if (!pvMode || !p) return;
+  pvMode = false; pvStop = 0; p.pause(); p.src = pvOrig; p.load(); pvSetBtn();
+  var m = document.getElementById('tlMarkMsg'); if (m) m.textContent = '';
+}
+function pvLoop() {
+  if (pvRaf) return;
+  function tick() {
+    var p = document.getElementById('v');
+    if (!pvMode || !p || p.paused) { pvRaf = 0; return; }
+    var t = p.currentTime, ks = pvKeep(), inKeep = false, next = null;
+    for (var i = 0; i < ks.length; i++) {
+      if (t >= ks[i].s - 0.005 && t < ks[i].e) { inKeep = true; break; }
+      if (ks[i].s > t && next === null) next = ks[i].s;
+    }
+    if (!inKeep) { if (next !== null) p.currentTime = next; else p.pause(); }
+    if (pvStop && t >= pvStop) { p.pause(); pvStop = 0; }
+    var pl = document.getElementById('tlplay');
+    if (pl && tlPxPerSec) pl.style.left = (p.currentTime * tlPxPerSec) + 'px';
+    pvRaf = requestAnimationFrame(tick);
+  }
+  pvRaf = requestAnimationFrame(tick);
+}
+function pvPlayCut(c) {
+  var auto = document.getElementById('pvAuto');
+  if (auto && !auto.checked) return;
+  pvEnter(function (p) { p.currentTime = Math.max(0, c.s - 1.5); pvStop = c.e + 1.5; p.play(); });
+}
 
 function api(path, opts) {
   opts = opts || {};
@@ -332,7 +390,7 @@ function render(d) {
   h += '<div class="bar" style="margin:4px 0 14px"><button id="wordCardToggle"' + (d.wordCardEnabled ? ' class="on"' : '') + '>' + (d.wordCardEnabled ? '🔤 Tarjetas de palabra: Sí' : '🔤 Tarjetas de palabra: No (modo crudo)') + '</button><span class="legend">De vez en cuando se ve una palabra grande a pantalla completa en vez del talking head. Actívalo o apágalo para este video.</span></div>';
   h += '<div class="detail"><div id="previewWrap"><video id="v" controls playsinline src="/jobs/' + cur + '/result?t=' + encodeURIComponent(TOKEN) + '&v=' + Date.now() + '"></video><video id="brollPreview" muted playsinline></video></div><div>';
   if (d.editable && st !== 'eliminado') {
-  h += '<div class="tl"><div class="legend" style="margin-top:0"><b>Cortar espacios a mano.</b> Arriba ves cada palabra en su momento exacto y abajo el audio real. Las franjas <span style="color:var(--ac)">verdes ✂</span> son silencios que el sistema dejó: haz click en una y se corta. También puedes arrastrar sobre el audio, o reproducir el video, pausar donde empieza el espacio y usar “Inicio del corte” / “Fin del corte”. Amarillo rayado = ya se quita solo; rojo = tu corte (arrastra sus bordes o ajústalo con « »). <button id="tlzout">−</button><button id="tlzin">＋</button> zoom <button id="tlMarkS">Inicio del corte aquí</button><button id="tlMarkE">Fin del corte aquí</button> <span class="msg" id="tlMarkMsg"></span></div><div class="tl-scroll"><div id="tlwrap" class="tl-wrap"></div></div><div id="tllist" class="tl-list"></div><div id="tlwarning" class="tl-warning"></div></div>';
+  h += '<div class="tl"><div class="legend" style="margin-top:0"><b>Cortar espacios a mano.</b> Arriba ves cada palabra en su momento exacto y abajo el audio real. Las franjas <span style="color:var(--ac)">verdes ✂</span> son silencios que el sistema dejó: haz click en una y se corta. También puedes arrastrar sobre el audio, o reproducir el video, pausar donde empieza el espacio y usar “Inicio del corte” / “Fin del corte”. Amarillo rayado = ya se quita solo; rojo = tu corte (arrastra sus bordes o ajústalo con « »). <button id="tlzout">−</button><button id="tlzin">＋</button> zoom <button id="tlMarkS">Inicio del corte aquí</button><button id="tlMarkE">Fin del corte aquí</button> <span class="msg" id="tlMarkMsg"></span><div style="margin-top:6px"><button id="pvToggle">👁 Ver con mis cortes (vista previa al instante)</button> <label><input type="checkbox" id="pvAuto" checked> al crear un corte, reproducir ese momento para verificarlo</label></div></div><div class="tl-scroll"><div id="tlwrap" class="tl-wrap"></div></div><div id="tllist" class="tl-list"></div><div id="tlwarning" class="tl-warning"></div></div>';
   }
   if (['aprobado', 'publicado'].includes(st) && d.status === 'listo') { h += '<a class="download" href="/jobs/' + cur + '/result?t=' + encodeURIComponent(TOKEN) + '" download>⬇️ Descargar video</a>'; }
   if (d.editable && st !== 'eliminado') {
@@ -390,15 +448,15 @@ function render(d) {
   wireMusic(d);
   var v = document.getElementById('v');
   v.ontimeupdate = function () {
-    var t = v.currentTime - hookOff, best = null;
+    var t = v.currentTime - hookOff, best = null, ts = v.currentTime;
     for (var k = 0; k < words.length; k++) {
-      if (words[k].o >= 0 && words[k].o <= t && t < words[k].oe) { best = k; break; }
+      if (pvMode ? (words[k].i >= 0 && words[k].start <= ts && ts < words[k].end) : (words[k].o >= 0 && words[k].o <= t && t < words[k].oe)) { best = k; break; }
     }
     Array.prototype.forEach.call(document.querySelectorAll('.w.cur'), function (e) { e.classList.remove('cur'); });
     if (best !== null) { var el = document.getElementById('w' + best); if (el) el.classList.add('cur'); }
     var pl = document.getElementById('tlplay');
     if (pl && tlPxPerSec) {
-      var px = sourceAtOutput(Math.max(0, v.currentTime - hookOff)) * tlPxPerSec;
+      var px = srcTimeOf(v) * tlPxPerSec;
       pl.style.left = px + 'px';
       var sc = pl.parentElement && pl.parentElement.parentElement;
       if (sc && !v.paused && (px < sc.scrollLeft + 20 || px > sc.scrollLeft + sc.clientWidth - 40)) sc.scrollLeft = Math.max(0, px - sc.clientWidth / 3);
@@ -595,6 +653,9 @@ function initTimeline(d) {
   var wrap = document.getElementById('tlwrap');
   if (!wrap) return;
   var envData = null, gaps = [], markS = null;
+  pvMode = false; pvOrig = ''; pvStop = 0;
+  var pvt = document.getElementById('pvToggle');
+  if (pvt) pvt.onclick = function () { if (pvMode) pvExit(); else pvEnter(function (p) { p.currentTime = 0; p.play(); }); };
   tlPxPerSec = Math.max(100, Math.min(300, 1500 / tlDur));
   function clampPx() { tlPxPerSec = Math.max(40, Math.min(600, Math.min(tlPxPerSec, 30000 / tlDur))); }
   clampPx();
@@ -605,7 +666,7 @@ function initTimeline(d) {
     drawCuts();
     var player = document.getElementById('v');
     var pl = document.getElementById('tlplay');
-    if (pl && player) pl.style.left = (sourceAtOutput(Math.max(0, player.currentTime - hookOff)) * tlPxPerSec) + 'px';
+    if (pl && player) pl.style.left = (srcTimeOf(player) * tlPxPerSec) + 'px';
   }
   function drawWave() {
     var cv = document.getElementById('tlcv'); if (!cv || !envData) return;
@@ -650,7 +711,7 @@ function initTimeline(d) {
   var zi = document.getElementById('tlzin'), zo = document.getElementById('tlzout');
   if (zi) zi.onclick = function () { zoom(1.5); };
   if (zo) zo.onclick = function () { zoom(1 / 1.5); };
-  function playerSrc() { var p = document.getElementById('v'); return p ? Math.max(0, sourceAtOutput(Math.max(0, p.currentTime - hookOff))) : 0; }
+  function playerSrc() { var p = document.getElementById('v'); return p ? Math.max(0, srcTimeOf(p)) : 0; }
   var msgEl = document.getElementById('tlMarkMsg');
   var mS = document.getElementById('tlMarkS'), mE = document.getElementById('tlMarkE');
   if (mS) mS.onclick = function () { markS = playerSrc(); if (msgEl) msgEl.textContent = 'Inicio marcado en ' + markS.toFixed(2) + 's. Ahora pausa donde termina el espacio y pulsa “Fin del corte aquí”.'; };
@@ -659,7 +720,7 @@ function initTimeline(d) {
     if (markS === null) { if (msgEl) msgEl.textContent = 'Primero marca el inicio.'; return; }
     if (t - markS < 1 / 30) { if (msgEl) msgEl.textContent = 'El fin debe quedar después del inicio.'; return; }
     manualCuts.push({ s: Math.round(markS * 1000) / 1000, e: Math.round(t * 1000) / 1000 });
-    markS = null; if (msgEl) msgEl.textContent = 'Corte agregado.'; drawCuts(); refreshInfo();
+    var nc = manualCuts[manualCuts.length - 1]; markS = null; if (msgEl) msgEl.textContent = 'Corte agregado.'; drawCuts(); refreshInfo(); pvPlayCut(nc);
   };
 
   function edgesOf() {
@@ -692,7 +753,7 @@ function initTimeline(d) {
       var el = document.createElement('div'); el.className = 'tl-gap';
       el.style.left = (g.s * tlPxPerSec) + 'px'; el.style.width = Math.max(10, (g.e - g.s) * tlPxPerSec) + 'px';
       el.title = 'Silencio de ' + (g.e - g.s).toFixed(2) + ' s: click para cortarlo'; el.textContent = '✂';
-      el.onclick = function (ev) { ev.stopPropagation(); manualCuts.push({ s: g.s, e: g.e }); drawCuts(); refreshInfo(); };
+      el.onclick = function (ev) { ev.stopPropagation(); var nc = { s: g.s, e: g.e }; manualCuts.push(nc); drawCuts(); refreshInfo(); pvPlayCut(nc); };
       wrap.appendChild(el);
     });
     (d.cuts || []).forEach(function (c) {
@@ -781,11 +842,11 @@ function initTimeline(d) {
       sel.remove();
       if (b - a < 0.05) {
         var player = document.getElementById('v');
-        if (player) player.currentTime = outputAtSource(x1 / tlPxPerSec) + hookOff;
+        if (player) player.currentTime = pvMode ? x1 / tlPxPerSec : outputAtSource(x1 / tlPxPerSec) + hookOff;
         return;
       }
-      manualCuts.push(snapRange(a, b));
-      drawCuts(); refreshInfo();
+      var nc = snapRange(a, b); manualCuts.push(nc);
+      drawCuts(); refreshInfo(); pvPlayCut(nc);
     }
     document.addEventListener('mousemove', move);
     document.addEventListener('mouseup', up);

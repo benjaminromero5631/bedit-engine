@@ -67,6 +67,10 @@ button.dng{color:var(--usr)}
 .tl-gap{position:absolute;top:26px;bottom:0;background:rgba(110,231,168,.13);border-left:1px solid rgba(110,231,168,.55);border-right:1px solid rgba(110,231,168,.55);cursor:pointer;z-index:2;text-align:center;font-size:12px;color:var(--ac);overflow:hidden}
 .tl-gap:hover{background:rgba(110,231,168,.35)}
 .tl-auto-cut{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(135deg,rgba(250,204,21,.12),rgba(250,204,21,.12) 4px,rgba(250,204,21,.28) 4px,rgba(250,204,21,.28) 7px);border-left:1px solid rgba(250,204,21,.6);border-right:1px solid rgba(250,204,21,.6);pointer-events:none;z-index:1}
+.tl-auto-cut{pointer-events:none}
+.tl-auto-cut .h{position:absolute;top:0;bottom:0;width:10px;cursor:ew-resize;z-index:3;pointer-events:auto}
+.tl-auto-cut .h.l{left:-5px}.tl-auto-cut .h.r{right:-5px}
+.tl-auto-cut .x{position:absolute;top:2px;left:50%;transform:translateX(-50%);z-index:3;pointer-events:auto;cursor:pointer;background:#1c1f26;color:#facc15;border:1px solid #facc15;border-radius:6px;font-size:11px;line-height:14px;padding:0 4px}
 .tl-cut{position:absolute;top:0;bottom:0;background:rgba(244,63,94,.35);border:1px solid var(--usr);cursor:pointer;z-index:2}
 .tl-cut .h{position:absolute;top:0;bottom:0;width:10px;cursor:ew-resize;z-index:3}
 .tl-cut .h.l{left:-5px}.tl-cut .h.r{right:-5px}
@@ -111,11 +115,27 @@ try { TOKEN = localStorage.getItem('bedit_token') || ''; } catch (e) {}
 var app = document.getElementById('app');
 var cur = null, fkeep = {}, removed = {}, restored = {}, edits = {}, times = {}, manualCuts = [], words = [], poll = null, rawPoll = null, dirty = false, tab = 'pendiente', mode = 'quitar', lastJobs = [], listNotice = '', brollClips = [], brollSuggestions = [], brollEvents = [], brollPreviewEvent = null, multiFiles = [], nvHookFile = null, nvBodyFile = null, nvTitleDraft = '', nvQueue = [], nvBusy = false, nvRefreshHook = function () {};
 var tlPxPerSec = 0, tlDur = 0, tlKeep = [], hookOff = 0;
-var pvMode = false, pvOrig = '', pvStop = 0, pvRaf = 0;
+var pvMode = false, pvOrig = '', pvStop = 0, pvRaf = 0, tlAuto = null;
+function allManual() { return tlAuto ? manualCuts.concat(tlAuto.derive().extra) : manualCuts; }
+function unionRanges(list) {
+  var a = list.map(function (r) { return { s: r.s, e: r.e }; }).sort(function (p, q) { return p.s - q.s; }), out = [];
+  a.forEach(function (r) { var l = out[out.length - 1]; if (l && r.s <= l.e + 1e-6) l.e = Math.max(l.e, r.e); else out.push(r); });
+  return out;
+}
+function subRanges(list, holes) {
+  var out = list.map(function (r) { return { s: r.s, e: r.e }; });
+  holes.forEach(function (h) {
+    var nx = [];
+    out.forEach(function (r) { if (h.e <= r.s || h.s >= r.e) { nx.push(r); return; } if (h.s > r.s) nx.push({ s: r.s, e: h.s }); if (h.e < r.e) nx.push({ s: h.e, e: r.e }); });
+    out = nx;
+  });
+  return out;
+}
 function srcTimeOf(p) { return pvMode ? p.currentTime : sourceAtOutput(Math.max(0, p.currentTime - hookOff)); }
 function pvKeep() {
   var keep = (tlKeep || []).map(function (k) { return { s: k.s, e: k.e }; });
-  var subs = manualCuts.map(function (c) { return [c.s, c.e]; });
+  if (tlAuto) keep = unionRanges(keep.concat(tlAuto.derive().protect));
+  var subs = allManual().map(function (c) { return [c.s, c.e]; });
   words.forEach(function (w) { if (w.i >= 0 && removed[w.i]) subs.push([w.start, w.end]); });
   subs.forEach(function (x) {
     var out = [];
@@ -390,7 +410,7 @@ function render(d) {
   h += '<div class="bar" style="margin:4px 0 14px"><button id="wordCardToggle"' + (d.wordCardEnabled ? ' class="on"' : '') + '>' + (d.wordCardEnabled ? '🔤 Tarjetas de palabra: Sí' : '🔤 Tarjetas de palabra: No (modo crudo)') + '</button><span class="legend">De vez en cuando se ve una palabra grande a pantalla completa en vez del talking head. Actívalo o apágalo para este video.</span></div>';
   h += '<div class="detail"><div id="previewWrap"><video id="v" controls playsinline src="/jobs/' + cur + '/result?t=' + encodeURIComponent(TOKEN) + '&v=' + Date.now() + '"></video><video id="brollPreview" muted playsinline></video></div><div>';
   if (d.editable && st !== 'eliminado') {
-  h += '<div class="tl"><div class="legend" style="margin-top:0"><b>Cortar espacios a mano.</b> Arriba ves cada palabra en su momento exacto y abajo el audio real. Las franjas <span style="color:var(--ac)">verdes ✂</span> son silencios que el sistema dejó: haz click en una y se corta. También puedes arrastrar sobre el audio, o reproducir el video, pausar donde empieza el espacio y usar “Inicio del corte” / “Fin del corte”. Amarillo rayado = ya se quita solo; rojo = tu corte (arrastra sus bordes o ajústalo con « »). <button id="tlzout">−</button><button id="tlzin">＋</button> zoom <button id="tlMarkS">Inicio del corte aquí</button><button id="tlMarkE">Fin del corte aquí</button> <span class="msg" id="tlMarkMsg"></span><div style="margin-top:6px"><button id="pvToggle">👁 Ver con mis cortes (vista previa al instante)</button> <label><input type="checkbox" id="pvAuto" checked> al crear un corte, reproducir ese momento para verificarlo</label></div></div><div class="tl-scroll"><div id="tlwrap" class="tl-wrap"></div></div><div id="tllist" class="tl-list"></div><div id="tlwarning" class="tl-warning"></div></div>';
+  h += '<div class="tl"><div class="legend" style="margin-top:0"><b>Cortar espacios a mano.</b> Arriba ves cada palabra en su momento exacto y abajo el audio real. Las franjas <span style="color:var(--ac)">verdes ✂</span> son silencios que el sistema dejó: haz click en una y se corta. También puedes arrastrar sobre el audio, o reproducir el video, pausar donde empieza el espacio y usar “Inicio del corte” / “Fin del corte”. Amarillo rayado = ya se quita solo; rojo = tu corte (arrastra sus bordes o ajústalo con « »). <button id="tlzout">−</button><button id="tlzin">＋</button> zoom <button id="tlMarkS">Inicio del corte aquí</button><button id="tlMarkE">Fin del corte aquí</button> <span class="msg" id="tlMarkMsg"></span><div style="margin-top:6px"><button id="pvToggle">👁 Ver con mis cortes (vista previa al instante)</button> <label><input type="checkbox" id="pvAuto" checked> al crear un corte, reproducir ese momento para verificarlo</label></div></div><div class="tl-scroll"><div id="tlwrap" class="tl-wrap"></div></div><div id="tllist" class="tl-list"></div><details style="margin-top:8px"><summary>Cortes automáticos (<span id="tlAutoN">0</span>): ajustar o recuperar</summary><div id="tlautolist"></div></details><div id="tlwarning" class="tl-warning"></div></div>';
   }
   if (['aprobado', 'publicado'].includes(st) && d.status === 'listo') { h += '<a class="download" href="/jobs/' + cur + '/result?t=' + encodeURIComponent(TOKEN) + '" download>⬇️ Descargar video</a>'; }
   if (d.editable && st !== 'eliminado') {
@@ -589,7 +609,7 @@ function refreshInfo() {
   var warning = document.getElementById('tlwarning');
   if (warning) {
     var hit = {};
-    manualCuts.forEach(function (c) { words.forEach(function (w) {
+    allManual().forEach(function (c) { words.forEach(function (w) {
       if (!w.f && w.i >= 0 && !removed[w.i] && Math.min(w.end, c.e) - Math.max(w.start, c.s) >= 1 / 60) hit[w.i] = true;
     }); });
     var count = Object.keys(hit).length;
@@ -655,6 +675,24 @@ function initTimeline(d) {
   var wrap = document.getElementById('tlwrap');
   if (!wrap) return;
   var envData = null, gaps = [], markS = null;
+  var protect0 = (d.protect || []).map(function (r) { return { s: r.s, e: r.e }; });
+  var bands = subRanges(d.cuts || [], d.manualCuts || []).filter(function (r) { return r.e - r.s >= 1 / 30; })
+    .map(function (r) { return { s0: r.s, e0: r.e, s: r.s, e: r.e, del: false }; });
+  function bandChanged(b) { return b.del || Math.abs(b.s - b.s0) > 1e-3 || Math.abs(b.e - b.e0) > 1e-3; }
+  tlAuto = {
+    changed: function () { return bands.filter(bandChanged).length; },
+    derive: function () {
+      var prot = protect0.map(function (r) { return { s: r.s, e: r.e }; }), extra = [];
+      bands.forEach(function (b) {
+        if (b.del) { prot.push({ s: b.s0, e: b.e0 }); return; }
+        if (b.s > b.s0 + 1e-3) prot.push({ s: b.s0, e: b.s });
+        if (b.e < b.e0 - 1e-3) prot.push({ s: b.e, e: b.e0 });
+        if (b.s < b.s0 - 1e-3) extra.push({ s: b.s, e: b.s0 });
+        if (b.e > b.e0 + 1e-3) extra.push({ s: b.e0, e: b.e });
+      });
+      return { protect: prot, extra: extra };
+    }
+  };
   pvMode = false; pvOrig = ''; pvStop = 0;
   var pvt = document.getElementById('pvToggle');
   if (pvt) pvt.onclick = function () { if (pvMode) pvExit(); else pvEnter(function (p) { p.currentTime = 0; p.play(); }); };
@@ -698,7 +736,7 @@ function initTimeline(d) {
         var s = i * hop, e = j * hop;
         if (e - s >= 0.14) {
           s += 0.04; e -= 0.04;
-          if (e - s >= 0.08 && overlapLen(s, e, d.cuts || []) < (e - s) * 0.6) out.push({ s: Math.round(s * 1000) / 1000, e: Math.round(e * 1000) / 1000 });
+          if (e - s >= 0.08) out.push({ s: Math.round(s * 1000) / 1000, e: Math.round(e * 1000) / 1000 });
         }
         i = j;
       } else i++;
@@ -752,16 +790,28 @@ function initTimeline(d) {
     });
     gaps.forEach(function (g) {
       if (overlapLen(g.s, g.e, manualCuts) >= (g.e - g.s) * 0.5) return;
+      if (overlapLen(g.s, g.e, bands.filter(function (b) { return !b.del; })) >= (g.e - g.s) * 0.6) return;
       var el = document.createElement('div'); el.className = 'tl-gap';
       el.style.left = (g.s * tlPxPerSec) + 'px'; el.style.width = Math.max(10, (g.e - g.s) * tlPxPerSec) + 'px';
       el.title = 'Silencio de ' + (g.e - g.s).toFixed(2) + ' s: click para cortarlo'; el.textContent = '✂';
       el.onclick = function (ev) { ev.stopPropagation(); var nc = { s: g.s, e: g.e }; manualCuts.push(nc); drawCuts(); refreshInfo(); pvPlayCut(nc); };
       wrap.appendChild(el);
     });
-    (d.cuts || []).forEach(function (c) {
+    bands.forEach(function (bd, bi) {
+      if (bd.del) return;
       var el = document.createElement('div'); el.className = 'tl-auto-cut';
-      el.style.left = (c.s * tlPxPerSec) + 'px'; el.style.width = Math.max(1, (c.e - c.s) * tlPxPerSec) + 'px';
-      el.title = 'Tramo que se quitará automáticamente'; wrap.appendChild(el);
+      el.style.left = (bd.s * tlPxPerSec) + 'px'; el.style.width = Math.max(1, (bd.e - bd.s) * tlPxPerSec) + 'px';
+      el.title = 'Corte automático: arrastra los bordes para achicarlo o agrandarlo, o ✕ para recuperarlo';
+      var hl = document.createElement('div'); hl.className = 'h l'; var hr = document.createElement('div'); hr.className = 'h r';
+      hl.onmousedown = function (ev) { dragBand(ev, bi, 's'); }; hr.onmousedown = function (ev) { dragBand(ev, bi, 'e'); };
+      el.appendChild(hl); el.appendChild(hr);
+      if ((bd.e - bd.s) * tlPxPerSec >= 24) {
+        var xb = document.createElement('div'); xb.className = 'x'; xb.textContent = '✕'; xb.title = 'Recuperar este tramo (no cortarlo)';
+        xb.onmousedown = function (ev) { ev.stopPropagation(); };
+        xb.onclick = function (ev) { ev.stopPropagation(); setBandDel(bi, true); };
+        el.appendChild(xb);
+      }
+      wrap.appendChild(el);
     });
     manualCuts.forEach(function (c, idx) {
       var el = document.createElement('div'); el.className = 'tl-cut';
@@ -778,7 +828,52 @@ function initTimeline(d) {
       };
       wrap.appendChild(el);
     });
-    drawList();
+    drawList(); drawAutoList();
+  }
+  function setBandDel(bi, flag) {
+    bands[bi].del = flag;
+    drawCuts(); refreshInfo();
+    if (flag) pvPlayCut({ s: bands[bi].s0, e: bands[bi].e0 });
+  }
+  function dragBand(ev, bi, side) {
+    ev.stopPropagation(); ev.preventDefault();
+    var scroller = wrap.parentElement, rect = scroller.getBoundingClientRect(), bd = bands[bi];
+    function move(e2) {
+      var t = (e2.clientX - rect.left + scroller.scrollLeft) / tlPxPerSec;
+      if (side === 's') bd.s = Math.max(0, Math.min(bd.e - 1 / 30, t)); else bd.e = Math.min(tlDur, Math.max(bd.s + 1 / 30, t));
+      drawCuts();
+    }
+    function up() {
+      document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up);
+      drawCuts(); refreshInfo();
+      pvPlayCut({ s: Math.min(bd.s, bd.s0), e: Math.max(bd.e, bd.e0) });
+    }
+    document.addEventListener('mousemove', move); document.addEventListener('mouseup', up);
+  }
+  function drawAutoList() {
+    var box = document.getElementById('tlautolist'), n = document.getElementById('tlAutoN'); if (!box) return;
+    if (n) n.textContent = bands.length;
+    var hh = '';
+    bands.forEach(function (b, i) {
+      hh += '<div class="tl-row"' + (b.del ? ' style="opacity:.55"' : '') + '><span>' + (b.del ? '<s>' : '') + b.s.toFixed(2) + 's → ' + b.e.toFixed(2) + 's <span class="t">(' + (b.e - b.s).toFixed(2) + 's)</span>' + (b.del ? '</s> recuperado' : '') + '</span>' +
+        (b.del ? '' : '<span class="t">inicio</span><button data-an="' + i + ',s,-1">«</button><button data-an="' + i + ',s,1">»</button><span class="t">fin</span><button data-an="' + i + ',e,-1">«</button><button data-an="' + i + ',e,1">»</button>') +
+        (b.del ? '<button data-adel="' + i + ',0">Volver a cortar</button>' : '<button class="dng" data-adel="' + i + ',1">Recuperar</button>') +
+        (bandChanged(b) && !b.del ? '<button data-areset="' + i + '">↺ original</button>' : '') + '</div>';
+    });
+    box.innerHTML = hh || '<span class="msg">No hay cortes automáticos.</span>';
+    Array.prototype.forEach.call(box.querySelectorAll('[data-an]'), function (btn) {
+      btn.onclick = function () {
+        var p = btn.getAttribute('data-an').split(','), b = bands[+p[0]], step = (+p[2]) / 30;
+        if (p[1] === 's') b.s = Math.max(0, Math.min(b.e - 1 / 30, b.s + step)); else b.e = Math.min(tlDur, Math.max(b.s + 1 / 30, b.e + step));
+        drawCuts(); refreshInfo(); pvPlayCut({ s: Math.min(b.s, b.s0), e: Math.max(b.e, b.e0) });
+      };
+    });
+    Array.prototype.forEach.call(box.querySelectorAll('[data-adel]'), function (btn) {
+      btn.onclick = function () { var p = btn.getAttribute('data-adel').split(','); setBandDel(+p[0], p[1] === '1'); };
+    });
+    Array.prototype.forEach.call(box.querySelectorAll('[data-areset]'), function (btn) {
+      btn.onclick = function () { var b = bands[+btn.getAttribute('data-areset')]; b.s = b.s0; b.e = b.e0; b.del = false; drawCuts(); refreshInfo(); };
+    });
   }
   function dragEdge(ev, idx, side) {
     ev.stopPropagation(); ev.preventDefault();
@@ -830,7 +925,7 @@ function initTimeline(d) {
   }).catch(function () {});
 
   wrap.onmousedown = function (ev) {
-    if (ev.target.closest('.tl-cut,.tl-gap')) return;
+    if (ev.target.closest('.tl-cut,.tl-gap,.tl-auto-cut .h,.tl-auto-cut .x')) return;
     var scroller = wrap.parentElement, rect = scroller.getBoundingClientRect();
     var x0 = ev.clientX - rect.left + scroller.scrollLeft;
     var sel = document.createElement('div'); sel.className = 'tl-sel'; wrap.appendChild(sel);
@@ -971,14 +1066,14 @@ function pickMusic(d, name) {
 
 function apply() {
   var hit = {};
-  manualCuts.forEach(function (c) { words.forEach(function (w) {
+  allManual().forEach(function (c) { words.forEach(function (w) {
     if (!w.f && w.i >= 0 && !removed[w.i] && Math.min(w.end, c.e) - Math.max(w.start, c.s) >= 1 / 60) hit[w.i] = true;
   }); });
   var hitCount = Object.keys(hit).length;
   if (hitCount && !confirm('Los cortes seleccionados eliminarán ' + hitCount + ' palabra' + (hitCount === 1 ? '' : 's') + ' hablada' + (hitCount === 1 ? '' : 's') + '. ¿Aplicar de todos modos?')) return;
   var btn = document.getElementById('apply'); btn.disabled = true;
   document.getElementById('info').textContent = 'Enviando…';
-  api('/jobs/' + cur + '/edit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ fillersKeep: Object.keys(fkeep).map(Number), removed: Object.keys(removed).map(Number), restored: Object.keys(restored).map(Number), edits: edits, times: times, manualCuts: manualCuts, brollEvents: brollEvents }) })
+  api('/jobs/' + cur + '/edit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ fillersKeep: Object.keys(fkeep).map(Number), removed: Object.keys(removed).map(Number), restored: Object.keys(restored).map(Number), edits: edits, times: times, manualCuts: allManual(), protect: tlAuto ? tlAuto.derive().protect : [], brollEvents: brollEvents }) })
     .then(function () { openJob(cur); })
     .catch(function (e) { document.getElementById('info').textContent = 'Error: ' + e.message; btn.disabled = false; });
 }

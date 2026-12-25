@@ -286,7 +286,7 @@ function subtractRanges(ranges, holes) {
   return out.filter((r) => r.e - r.s >= 1 / 60);
 }
 
-export function planFromWords({ audio16k, sr = 16000, words, fillers, duration, sensitivity = 'normal', seed = 1, manualCuts = [], wordCard = true, stripFillers = true, maxWords = null }) {
+export function planFromWords({ audio16k, sr = 16000, words, fillers, duration, sensitivity = 'normal', seed = 1, manualCuts = [], wordCard = true, stripFillers = true, maxWords = null, protect = [] }) {
   const cfg = CUT_PRESETS[sensitivity] || CUT_PRESETS.normal;
   const requested = words.filter((w) => !w.x);
   const cutOverlap = (w, c) => Math.min(w.end, c.e) - Math.max(w.start, c.s) >= 1 / 60;
@@ -305,14 +305,16 @@ export function planFromWords({ audio16k, sr = 16000, words, fillers, duration, 
     const end = Math.min(w.start + need, next ? next.start : duration, duration);
     return end > w.end ? { ...w, end } : w;
   });
-  let cuts = subtractRanges(detectCuts(audio16k, sr, timed, fillers.filter((f) => !f.k), duration, cfg), [...restored, ...keptFillers]);
+  // `protect`: tramos que Benjamin recuperó/achicó en la línea de tiempo: no se cortan solos (los cortes manuales sí mandan).
+  const protectR = (protect || []).filter((r) => Number.isFinite(r.s) && Number.isFinite(r.e) && r.e > r.s).map((r) => ({ s: r.s, e: r.e }));
+  let cuts = subtractRanges(detectCuts(audio16k, sr, timed, fillers.filter((f) => !f.k), duration, cfg), [...restored, ...keptFillers, ...protectR]);
   const keptManualCuts = subtractRanges(manualCuts, restored);
   if (keptManualCuts.length) cuts = mergeCutRanges([...cuts, ...keptManualCuts.map((m) => ({ s: m.s, e: m.e, on: true }))]);
   // Palabras tachadas (repetidas o quitadas a mano): su audio se corta SIEMPRE, no solo el texto.
   // Se respeta el audio de las palabras vecinas que sí quedan (sus tiempos tienen prioridad).
   const forced = subtractRanges(
     words.filter((w) => w.x && !w.k).map((w) => ({ s: w.start, e: w.end, on: true })),
-    [...requested.map((w) => ({ s: w.start, e: w.end })), ...restored],
+    [...requested.map((w) => ({ s: w.start, e: w.end })), ...restored, ...protectR],
   );
   if (forced.length) cuts = mergeCutRanges([...cuts, ...forced]);
   // Un corte manual o automático no debe dejar palabras sin audio dentro del subtítulo.
@@ -338,7 +340,7 @@ export function makePlan({ audio16k, sr = 16000, chunks, duration, sensitivity =
 }
 
 /** Re-plan tras revisar: removed = índices que Benjamin quiere fuera; edits = {índice: texto}; times = {índice: {start,end}} (mover palabra/subtítulo); manualCuts = [{s,e}] cortes libres que dibujó en la línea de tiempo. */
-export function editPlan({ audio16k, sr = 16000, words, fillers, duration, sensitivity = 'normal', seed = 1, removed, restored = new Set(), edits = {}, times = {}, manualCuts = [], wordCard = true, maxWords = null }) {
+export function editPlan({ audio16k, sr = 16000, words, fillers, duration, sensitivity = 'normal', seed = 1, removed, restored = new Set(), edits = {}, times = {}, manualCuts = [], wordCard = true, maxWords = null, protect = [] }) {
   const ws = words.map((w, i) => {
     const c = { ...w };
     if (removed.has(i)) c.x = c.x || 'user'; else delete c.x;
@@ -356,8 +358,8 @@ export function editPlan({ audio16k, sr = 16000, words, fillers, duration, sensi
   });
   const keepIntervals = ws.filter((w) => w.k && !w.x).map((w) => ({ s: Math.max(0, w.start - 1 / 30), e: Math.min(duration, w.end + 1 / 30) }));
   const keptManualCuts = subtractRanges(manualCuts, keepIntervals);
-  const plan = planFromWords({ audio16k, sr, words: ws, fillers, duration, sensitivity, seed, manualCuts: keptManualCuts, wordCard, maxWords });
-  return { ...plan, manualCuts: keptManualCuts };
+  const plan = planFromWords({ audio16k, sr, words: ws, fillers, duration, sensitivity, seed, manualCuts: keptManualCuts, wordCard, maxWords, protect });
+  return { ...plan, manualCuts: keptManualCuts, protect };
 }
 
 /** Recalcula keep/zooms/apoyos a partir de frases y cortes (también para re-render tras revisión).

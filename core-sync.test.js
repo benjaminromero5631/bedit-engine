@@ -96,3 +96,23 @@ test('Whisper script resolves in Docker and local checkout layouts', async () =>
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+test('protect: un tramo recuperado no se corta solo, y uno achicado deja de cortarse en la parte liberada', () => {
+  const sr = 16000;
+  const audio16k = new Float32Array(6 * sr);
+  for (let i = 0; i < audio16k.length; i++) { const t = i / sr; audio16k[i] = (t < 1 || (t > 3 && t < 4) || t > 5) ? 0.2 * Math.sin(2 * Math.PI * 220 * t) : 0.0005; }
+  const words = [
+    { raw: 'uno', text: 'uno', start: 0.2, end: 0.9 },
+    { raw: 'dos', text: 'dos', start: 3.1, end: 3.9 },
+    { raw: 'tres', text: 'tres', start: 5.1, end: 5.9 },
+  ];
+  const base = { audio16k, words, fillers: [], duration: 6, seed: 1, sensitivity: 'fuerte' };
+  const sil = (cuts, a, b) => cuts.filter((c) => Math.min(c.e, b) - Math.max(c.s, a) > 0.05);
+  const plain = planFromWords(base);
+  assert.ok(sil(plain.cuts, 1.2, 2.8).length > 0, 'el silencio 1-3 se corta solo');
+  const full = planFromWords({ ...base, protect: [{ s: 0.9, e: 3.1 }] });
+  assert.equal(sil(full.cuts, 1.0, 3.0).length, 0, 'recuperado por completo');
+  const part = planFromWords({ ...base, protect: [{ s: 2.0, e: 3.1 }] });
+  assert.equal(sil(part.cuts, 2.1, 3.0).length, 0, 'la parte liberada ya no se corta');
+  assert.ok(sil(part.cuts, 1.2, 1.8).length > 0, 'el resto sigue cortándose');
+});

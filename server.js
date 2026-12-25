@@ -716,12 +716,13 @@ const server = http.createServer(async (req, res) => {
         let project = null;
         try { project = JSON.parse(await fsp.readFile(path.join(dir, 'project.json'), 'utf8')); } catch {}
         const out = { id, name: pub.name, status: pub.status, progress: pub.progress, error: pub.error, kind: pub.kind, lastRenderCancelled: !!pub.lastRenderCancelled, approved: !!pub.approved, published: !!pub.published, deleted: !!pub.deleted, editable: false, words: [], duration: 0, manualCuts: [],
-          musicOff: pub.options?.music === false, musicName: pub.options?.musicName ?? (pub.stats?.musicName ?? null), musicStart: pub.options?.musicStart || 0, brollEvents: [], brollClips: [], brollSuggestions: [],
+          musicOff: pub.options?.music === false, musicName: pub.options?.musicName ?? (pub.stats?.musicName ?? null), musicStart: pub.options?.musicStart || 0, protect: [], brollEvents: [], brollClips: [], brollSuggestions: [],
           wordCardEnabled: pub.options?.wordCard !== false, raw: pub.raw || null, zernioEnabled: zernioEnabled(), zernio: pub.zernio || null, caption: pub.caption || '' };
         if (project) {
           out.duration = project.info.duration;
           out.hook = project.hook || null; out.hookError = project.hookError || null;
           out.hookOffset = project.hook ? HOOK_SECONDS : 0;
+          out.protect = project.protect || [];
           out.manualCuts = project.manualCuts || [];
           const { keep: rawKeep } = keepFromCuts(project.cuts || [], project.info.duration);
           // La revisión debe usar los mismos límites por cuadro que el MP4 final.
@@ -789,8 +790,12 @@ const server = http.createServer(async (req, res) => {
             brollEvents.push({ clipId: event.clipId, at: Math.round(event.at * 30) / 30, sourceAt: event.sourceAt == null ? null : Math.round(event.sourceAt * 30) / 30, duration: Math.round(event.duration * 30) / 30 });
           }
         }
+        const protect = [];
+        if (Array.isArray(body.protect)) for (const c of body.protect.slice(0, 500)) {
+          if (c && Number.isFinite(c.s) && Number.isFinite(c.e) && c.e > c.s) protect.push({ s: Math.max(0, Number(c.s)), e: Math.min(project.info.duration, Number(c.e)) });
+        }
         const fillersKeep = Array.isArray(body.fillersKeep) ? body.fillersKeep.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n < (project.fillers || []).length) : null;
-        const next = await editJob({ dir, project, removed, restored, edits, times, manualCuts, brollEvents, fillersKeep });
+        const next = await editJob({ dir, project, removed, restored, edits, times, manualCuts, protect, brollEvents, fillersKeep });
         if (brollEvents.length) {
           const { keep: rawKeep } = keepFromCuts(next.cuts || [], project.info.duration);
           const nextKeep = quantizeKeep(rawKeep, project.info.duration).keep;

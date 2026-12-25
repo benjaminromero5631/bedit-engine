@@ -108,3 +108,4 @@ B Edit es el sistema personal de edición automática de videos cortos verticale
 - Fix vista previa: el salto de cortes también funciona al pulsar play a mano (antes solo con la reproducción automática); aviso si el cursor está dentro de un tramo cortado.
 - 2026-12-25: franjas amarillas (cortes automáticos) editables en la línea de tiempo: arrastrar bordes (achicar/agrandar), ✕ Recuperar, lista «Cortes automáticos» con « » y ↺; se guarda como project.protect (plan.js planFromWords/editPlan, pipeline editJob, POST /edit {protect}); la vista previa instantánea también los respeta.
 - 2026-12-25: calidad: hook.py convertía BGR↔YUV con matriz bt601 (colores del gancho desviados vs cuerpo; rojo 51→42 en prueba) → ahora bt709/tv explícito en lectura y codificación; letras del título con INTER_CUBIC; CRF final del cuerpo 17→14 (Dockerfile X264_CRF=14, render.js y conversacionRender.js).
+- 2026-12-25: música 3 dB más baja (MUSIC_BELOW_DB 18→21).

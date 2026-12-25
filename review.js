@@ -82,7 +82,9 @@ button.dng{color:var(--usr)}
 .broll-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-top:10px}
 .broll-card{background:#1c1f25;border:1px solid var(--line);border-radius:10px;padding:10px;min-width:0}
 .broll-card video{width:100%;height:180px;object-fit:cover;background:#000;border-radius:8px}
-#previewWrap{position:relative}#brollPreview{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none;pointer-events:none;background:#000}
+#previewWrap{position:relative}
+@media(min-width:761px){#previewWrap{position:sticky;top:10px;align-self:start}}
+#brollPreview{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none;pointer-events:none;background:#000}
 .broll-card .controls{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center}
 .broll>.controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .broll-card input,.broll-card select,.library-form input{min-width:0;background:#101216;color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit}
@@ -329,6 +331,9 @@ function render(d) {
   var st = d.deleted ? 'eliminado' : (d.published ? 'publicado' : (d.approved ? 'aprobado' : 'pendiente'));
   h += '<div class="bar" style="margin:4px 0 14px"><button id="wordCardToggle"' + (d.wordCardEnabled ? ' class="on"' : '') + '>' + (d.wordCardEnabled ? '🔤 Tarjetas de palabra: Sí' : '🔤 Tarjetas de palabra: No (modo crudo)') + '</button><span class="legend">De vez en cuando se ve una palabra grande a pantalla completa en vez del talking head. Actívalo o apágalo para este video.</span></div>';
   h += '<div class="detail"><div id="previewWrap"><video id="v" controls playsinline src="/jobs/' + cur + '/result?t=' + encodeURIComponent(TOKEN) + '&v=' + Date.now() + '"></video><video id="brollPreview" muted playsinline></video></div><div>';
+  if (d.editable && st !== 'eliminado') {
+  h += '<div class="tl"><div class="legend" style="margin-top:0"><b>Cortar espacios a mano.</b> Arriba ves cada palabra en su momento exacto y abajo el audio real. Las franjas <span style="color:var(--ac)">verdes ✂</span> son silencios que el sistema dejó: haz click en una y se corta. También puedes arrastrar sobre el audio, o reproducir el video, pausar donde empieza el espacio y usar “Inicio del corte” / “Fin del corte”. Amarillo rayado = ya se quita solo; rojo = tu corte (arrastra sus bordes o ajústalo con « »). <button id="tlzout">−</button><button id="tlzin">＋</button> zoom <button id="tlMarkS">Inicio del corte aquí</button><button id="tlMarkE">Fin del corte aquí</button> <span class="msg" id="tlMarkMsg"></span></div><div class="tl-scroll"><div id="tlwrap" class="tl-wrap"></div></div><div id="tllist" class="tl-list"></div><div id="tlwarning" class="tl-warning"></div></div>';
+  }
   if (['aprobado', 'publicado'].includes(st) && d.status === 'listo') { h += '<a class="download" href="/jobs/' + cur + '/result?t=' + encodeURIComponent(TOKEN) + '" download>⬇️ Descargar video</a>'; }
   if (d.editable && st !== 'eliminado') {
     if (d.raw && d.raw.status === 'procesando') h += '<p class="msg" id="rawStatus">Generando versión cruda… ' + Math.round((d.raw.progress || 0) * 100) + '%</p>';
@@ -339,7 +344,6 @@ function render(d) {
     h += '<div class="mode"><button id="m1">Quitar palabras</button><button id="m2">Editar texto</button><button id="m3">Mover tiempo</button></div>';
     h += '<div class="words" id="words"></div>';
   h += '<div class="legend"><span style="color:var(--rep)">naranja</span> = repetición quitada sola · <span style="color:var(--usr)">rojo</span> = la quitaste tú · <span style="box-shadow:inset 0 -2px 0 var(--sus)">subrayado</span> = revisar (incluye confianza baja de Whisper; pasa el cursor para ver el dato) · gris = muletilla/corte · <span style="border-bottom:2px dashed var(--ac)">subrayado punteado</span> = editada/movida. La confianza baja solo marca revisión, no borra la palabra. "Quitar palabras": toca una palabra para quitarla (se corta su audio también); toca otra vez para recuperarla (verde) y otra más para dejarla como estaba. Las palabras grises ya estaban cortadas: tócalas si igual se oyen. "Editar texto": toca para corregir. "Mover tiempo": toca y escribe cuántos cuadros (1/30s) desplazar esa palabra/subtítulo.</div>';
-  h += '<div class="tl"><div class="legend" style="margin-top:0"><b>Cortar espacios a mano.</b> Arriba ves cada palabra en su momento exacto y abajo el audio real. Las franjas <span style="color:var(--ac)">verdes ✂</span> son silencios que el sistema dejó: haz click en una y se corta. También puedes arrastrar sobre el audio, o reproducir el video, pausar donde empieza el espacio y usar “Inicio del corte” / “Fin del corte”. Amarillo rayado = ya se quita solo; rojo = tu corte (arrastra sus bordes o ajústalo con « »). <button id="tlzout">−</button><button id="tlzin">＋</button> zoom <button id="tlMarkS">Inicio del corte aquí</button><button id="tlMarkE">Fin del corte aquí</button> <span class="msg" id="tlMarkMsg"></span></div><div class="tl-scroll"><div id="tlwrap" class="tl-wrap"></div></div><div id="tllist" class="tl-list"></div><div id="tlwarning" class="tl-warning"></div></div>';
   } else {
     h += '<p class="msg">Este video es de una versión anterior: se puede ver y aprobar, pero no editar palabras.</p>';
   }

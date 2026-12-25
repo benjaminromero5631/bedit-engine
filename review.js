@@ -43,6 +43,7 @@ video{width:100%;max-height:70vh;background:#000;border-radius:12px}
 .legend{color:var(--mut);font-size:13px;margin:10px 0}
 .bar{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;align-items:center}
 .msg{color:var(--mut);font-size:14px}
+.lblbox{display:flex;gap:8px;align-items:center;margin:6px 0 10px}.lblbox input{flex:1;background:#14171d;color:inherit;border:1px solid #2b303a;border-radius:8px;padding:8px 10px;font-size:14px}
 .auth{max-width:440px;margin:10vh auto 0;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}
 .auth h2{font-size:18px;margin:0 0 6px}
 .auth p{color:var(--mut);margin:0 0 14px}
@@ -285,7 +286,7 @@ function drawList() {
     h += '<div class="list">';
     rows.forEach(function (j) {
       var st = j.status === 'listo' ? '<span class="tag ok">listo</span>' : '<span class="tag">' + esc(j.status) + (j.progress ? ' ' + Math.round(j.progress * 100) + '%' : '') + '</span>';
-      h += '<div class="item" data-id="' + j.id + '"><div class="item-info">' + esc(j.name || j.id) + '<br><small>' + new Date(j.createdAt).toLocaleString('es-CL') + '</small></div><div class="item-actions">' + st;
+      h += '<div class="item" data-id="' + j.id + '"><div class="item-info">' + esc(j.name || j.id) + (j.label ? '<br><small style="color:#facc15">🏷 ' + esc(j.label) + '</small>' : '') + '<br><small>' + new Date(j.createdAt).toLocaleString('es-CL') + '</small></div><div class="item-actions">' + st;
       if (['aprobado', 'publicado'].includes(tab) && j.status === 'listo') { h += '<a class="download" href="/jobs/' + j.id + '/result?t=' + encodeURIComponent(TOKEN) + '" download>⬇️ Descargar</a>'; }
       if (tab === 'aprobado' && j.status === 'listo') h += '<button class="mark-published" data-publish-id="' + j.id + '">✓ Marcar publicado</button>';
       h += '</div></div>';
@@ -376,6 +377,17 @@ function nvPump() {
     it.state = 'error'; it.error = e.message; nvBusy = false; nvRefreshHook(); nvPump();
   });
 }
+function wireLabel() {
+  var el = document.getElementById('lbl'), m = document.getElementById('lblMsg'); if (!el) return;
+  var last = el.value, id = cur;
+  function save() {
+    if (el.value === last) return; var val = el.value;
+    api('/jobs/' + id + '/label', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ label: val }) })
+      .then(function () { last = val; if (m) m.textContent = 'Guardada ✓'; setTimeout(function () { if (m) m.textContent = ''; }, 1500); })
+      .catch(function (e) { if (m) m.textContent = 'No se guardó: ' + e.message; });
+  }
+  el.onblur = save; el.onkeydown = function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); el.blur(); } };
+}
 function openJob(id) {
   cur = id; fkeep = {}; removed = {}; restored = {}; edits = {}; times = {}; manualCuts = []; dirty = false; mode = 'quitar'; clearInterval(poll); clearInterval(rawPoll);
   app.innerHTML = '<p class="msg">Cargando…</p>';
@@ -392,10 +404,11 @@ function render(d) {
   words.forEach(function (w) { if (w.i >= 0 && w.x) removed[w.i] = true; if (w.i >= 0 && w.k) restored[w.i] = true; }); words.forEach(function (w) { if (w.f && w.fk) fkeep[w.fi] = true; });
   var busy = ['en cola', 'analizando', 'transcribiendo', 'renderizando', 'cancelando'].indexOf(d.status) >= 0;
   var h = '<div class="top"><button id="back">← Videos</button><b>' + esc(d.name || cur) + '</b>' + (d.published ? ' <span class="tag ok">publicado</span>' : (d.approved ? ' <span class="tag ok">listo</span>' : '')) + '</div>';
+  h += '<div class="lblbox"><input id="lbl" maxlength="500" placeholder="Etiqueta (escribe lo que quieras sobre este video)" value="' + esc(d.label || '') + '"><span class="msg" id="lblMsg"></span></div>';
   if (busy) {
     h += '<p class="msg" id="st">' + (d.status === 'cancelando' ? 'Cancelando render…' : 'Procesando: ' + esc(d.status) + ' ' + Math.round((d.progress || 0) * 100) + '%…') + '</p>';
     if (d.kind === 'rerender' && d.status !== 'cancelando') h += '<button class="dng" id="cancelRender">Cancelar render</button>';
-    app.innerHTML = h; document.getElementById('back').onclick = showList;
+    app.innerHTML = h; document.getElementById('back').onclick = showList; wireLabel();
     var cancelButton = document.getElementById('cancelRender');
     if (cancelButton) cancelButton.onclick = function () {
       cancelButton.disabled = true; cancelButton.textContent = 'Cancelando…';
@@ -454,7 +467,7 @@ function render(d) {
   else h += '<button id="restore">Devolver a pendientes</button>';
   h += '<span class="msg" id="info"></span></div></div></div>';
   app.innerHTML = h;
-  document.getElementById('back').onclick = showList;
+  document.getElementById('back').onclick = showList; wireLabel();
   wireBrollPreview();
   if (d.editable) {
     drawWords(true); setMode(mode);

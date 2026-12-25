@@ -680,7 +680,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/jobs' && req.method === 'GET') {
       const out = [];
-      for (const id of (await fsp.readdir(JOBS)).slice(-50)) { const j = await readJob(id); if (j) out.push({ id, status: j.status, progress: j.progress, name: j.name, approved: !!j.approved, published: !!j.published, deleted: !!j.deleted, createdAt: j.createdAt, format: j.format || 'talking-head' }); }
+      for (const id of (await fsp.readdir(JOBS)).slice(-50)) { const j = await readJob(id); if (j) out.push({ id, status: j.status, progress: j.progress, name: j.name, label: j.label || '', approved: !!j.approved, published: !!j.published, deleted: !!j.deleted, createdAt: j.createdAt, format: j.format || 'talking-head' }); }
       return send(res, 200, { jobs: out.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)) });
     }
     if (p === '/jobs/clear-deleted' && req.method === 'POST') {
@@ -695,12 +695,18 @@ const server = http.createServer(async (req, res) => {
       }
       return send(res, 200, { ok: true, removed, skipped });
     }
-    m = p.match(/^\/jobs\/([a-f0-9]{16})(?:\/(result|project|rerender|input|envelope|review|edit|approve|state|music|word-card|cancel|recut|raw|hook))?$/);
+    m = p.match(/^\/jobs\/([a-f0-9]{16})(?:\/(result|project|rerender|input|envelope|review|edit|approve|state|music|word-card|cancel|recut|raw|hook|label))?$/);
     if (m) {
       const [, id, sub] = m;
       const job = await readJob(id);
       if (!job) return send(res, 404, { error: 'No existe ese trabajo' });
       const dir = path.join(JOBS, id);
+      if (sub === 'label' && req.method === 'POST') {
+        let body; try { body = JSON.parse((await readBody(req)).toString('utf8')); } catch { return send(res, 400, { error: 'Cuerpo no es JSON' }); }
+        const label = String(body.label ?? '').replace(/\r/g, '').slice(0, 500);
+        await updateJob(id, { label });
+        return send(res, 200, { ok: true, label });
+      }
       if (sub === 'cancel' && req.method === 'POST') {
         const result = await cancelJob(id);
         return send(res, result.status, result.ok ? { ok: true, status: result.job.status } : { error: result.error });
@@ -715,7 +721,7 @@ const server = http.createServer(async (req, res) => {
         const { callbackUrl, ...pub } = job;
         let project = null;
         try { project = JSON.parse(await fsp.readFile(path.join(dir, 'project.json'), 'utf8')); } catch {}
-        const out = { id, name: pub.name, status: pub.status, progress: pub.progress, error: pub.error, kind: pub.kind, lastRenderCancelled: !!pub.lastRenderCancelled, approved: !!pub.approved, published: !!pub.published, deleted: !!pub.deleted, editable: false, words: [], duration: 0, manualCuts: [],
+        const out = { id, name: pub.name, label: pub.label || '', status: pub.status, progress: pub.progress, error: pub.error, kind: pub.kind, lastRenderCancelled: !!pub.lastRenderCancelled, approved: !!pub.approved, published: !!pub.published, deleted: !!pub.deleted, editable: false, words: [], duration: 0, manualCuts: [],
           musicOff: pub.options?.music === false, musicName: pub.options?.musicName ?? (pub.stats?.musicName ?? null), musicStart: pub.options?.musicStart || 0, protect: [], brollEvents: [], brollClips: [], brollSuggestions: [],
           wordCardEnabled: pub.options?.wordCard !== false, raw: pub.raw || null, zernioEnabled: zernioEnabled(), zernio: pub.zernio || null, caption: pub.caption || '' };
         if (project) {

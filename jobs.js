@@ -175,9 +175,11 @@ export async function pickMusic() {
   if (st.defaultMusic && names.includes(st.defaultMusic)) {
     return { path: path.join(MUSIC, st.defaultMusic), name: st.defaultMusic };
   }
-  const next = ((st.musicIndex ?? -1) + 1) % names.length;
-  await writeState({ ...st, musicIndex: next });
-  return { path: path.join(MUSIC, names[next]), name: names[next] };
+  // al azar, sin repetir la última pista usada
+  const pool = names.length > 1 ? names.filter((n) => n !== st.lastMusic) : names;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  await writeState({ ...st, lastMusic: pick });
+  return { path: path.join(MUSIC, pick), name: pick };
 }
 // ── tarjetas de palabra: reparto automático al subir (60% con la edición, 40% modo crudo) ──
 // Usa un acumulador persistido (como la rotación de música) para que, viendo varios videos
@@ -277,7 +279,7 @@ async function pump() {
         await concatClips(job.joinClips.map((rel) => path.join(dir, rel)), input);
         await fs.rm(path.join(dir, 'clips'), { recursive: true, force: true });
       }
-      const music = job.options.music === false ? null : (await musicByName(job.options.musicName)) || (await pickMusic());
+      const music = job.options.music === false ? null : (await musicByName(job.options.musicName || (job.kind === 'rerender' ? job.stats?.musicName : null))) || (await pickMusic());
       let stats;
       if (job.kind === 'rerender') {
         const project = JSON.parse(await fs.readFile(path.join(dir, 'project_in.json'), 'utf8'));

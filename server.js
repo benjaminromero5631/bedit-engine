@@ -586,7 +586,7 @@ const server = http.createServer(async (req, res) => {
         const { fields } = await receiveNamedFiles(req, { cuerpo: path.join(dir, job.input), gancho: path.join(dir, 'hook_input.mov') });
         const title = String(fields.title || '').replace(/\r/g, '').trim();
         if (!title) throw new Error('El título es obligatorio');
-        const options = { hook: { title, hookFile: 'hook_input.mov' }, wordCard: await pickWordCardDefault(1 / 3), music: false };
+        const options = { hook: { title, hookFile: 'hook_input.mov' }, wordCard: await pickWordCardDefault(1 / 3) };
         await updateJob(job.id, { options, name: safeName(title.split('\n')[0]), format: 'talking-head' });
         await enqueue(job.id);
         return send(res, 202, { id: job.id, status: 'en cola' });
@@ -783,7 +783,7 @@ const server = http.createServer(async (req, res) => {
         let body; try { body = JSON.parse((await readBody(req)).toString('utf8')); } catch { return send(res, 400, { error: 'Cuerpo no es JSON' }); }
         try {
           const next = await updateHookProject({ dir, project, patch: body });
-          await updateJob(id, { options: { ...job.options, hook: next.hook, music: false }, approved: false, published: false });
+          await updateJob(id, { options: { ...job.options, hook: next.hook }, approved: false, published: false });
           await enqueue(id, 'rerender', next);
           return send(res, 202, { id, status: 'en cola' });
         } catch (e) { return send(res, 400, { error: e.message }); }

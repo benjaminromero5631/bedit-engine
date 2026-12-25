@@ -98,3 +98,4 @@ B Edit es el sistema personal de edición automática de videos cortos verticale
 - 2026-12-24: scheduleAt también acepta fecha exacta "YYYY-MM-DD HH:MM" (hora de ZERNIO_TZ).
 - 2026-12-25: Casilla "Enviar a borradores de TikTok" al aprobar → tiktokSettings.draft=true (Creator Inbox, entrega inmediata; se publica desde la app para elegir sonido). Pendiente verificar si Zernio rellena la descripción en el borrador.
 - Música en videos con gancho: ahora se puede elegir pista (selector del review) y se mezcla sobre todo el video, gancho incluido; el render con gancho aplica la música tras pegar el gancho.
+- Música: ahora se asigna AL AZAR (sin repetir la última) a todo video, también con gancho; un re-render conserva la pista del render anterior. Elegir pista a mano en el review sigue funcionando.

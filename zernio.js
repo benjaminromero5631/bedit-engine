@@ -87,7 +87,7 @@ async function upload(file) {
 }
 
 /** Sube el video final y lo deja programado en el próximo horario libre. Devuelve {postId, scheduledFor, platforms}. */
-export async function scheduleVideo({ file, caption, publishNow = false, only = null, at = null }) {
+export async function scheduleVideo({ file, caption, publishNow = false, only = null, at = null, draft = false }) {
   const want = (Array.isArray(only) && only.length) ? platforms().filter((p) => only.includes(p)) : platforms();
   if (!want.length) throw new Error('No hay redes elegidas');
   const acc = await z('GET', '/accounts');
@@ -100,7 +100,8 @@ export async function scheduleVideo({ file, caption, publishNow = false, only = 
     const sc = await z('GET', '/posts?status=scheduled&limit=100');
     taken = (sc.posts || []).map((p) => Date.parse(p.scheduledFor)).filter(Number.isFinite);
   } catch { /* si falla la lectura, igual se programa */ }
-  const when = publishNow ? new Date() : (at ? nextAt(at) : nextSlot(taken));
+  const now = publishNow || draft;   // el borrador se entrega al tiro al buzón de TikTok
+  const when = now ? new Date() : (at ? nextAt(at) : nextSlot(taken));
   const url = await upload(file);
   const body = {
     profileId: (chosen[0].profileId && typeof chosen[0].profileId === 'object') ? (chosen[0].profileId._id || chosen[0].profileId.id) : chosen[0].profileId,
@@ -108,18 +109,19 @@ export async function scheduleVideo({ file, caption, publishNow = false, only = 
     content: chosen.every((a) => a.platform === 'tiktok') ? tiktokCaption() : (caption || ''),
     mediaItems: [{ type: 'video', url }],
     platforms: chosen.map((a) => ({ platform: a.platform, accountId: a._id, ...(a.platform === 'tiktok' ? { customContent: tiktokCaption() } : {}) })),
-    ...(publishNow ? { publishNow: true } : { scheduledFor: when.toISOString(), timezone: tz() }),
+    ...(now ? { publishNow: true } : { scheduledFor: when.toISOString(), timezone: tz() }),
   };
   if (chosen.some((a) => a.platform === 'tiktok')) {
     body.tiktokSettings = {
       privacy_level: 'PUBLIC_TO_EVERYONE', allow_comment: true, allow_duet: true, allow_stitch: true,
       commercial_content_type: 'none', content_preview_confirmed: true, express_consent_given: true,
       media_type: 'video', auto_add_music: false, video_made_with_ai: false,
+      ...(draft ? { draft: true } : {}),   // Creator Inbox: llega a Notificaciones del sistema de TikTok y se publica desde la app
     };
   }
   const out = await z('POST', '/posts', body);
   const post = out.post || out;
-  return { postId: post._id || post.id || null, scheduledFor: when.toISOString(), platforms: chosen.map((a) => a.platform) };
+  return { postId: post._id || post.id || null, scheduledFor: when.toISOString(), platforms: chosen.map((a) => a.platform), ...(draft ? { draft: true } : {}) };
 }
 
 /** Descripción de Instagram automática: dos bloques con tus primeras frases habladas (máx. `max` caracteres entre ambos)

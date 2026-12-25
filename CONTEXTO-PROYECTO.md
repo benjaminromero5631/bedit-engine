@@ -101,3 +101,4 @@ B Edit es el sistema personal de edición automática de videos cortos verticale
 - Música: ahora se asigna AL AZAR (sin repetir la última) a todo video, también con gancho; un re-render conserva la pista del render anterior. Elegir pista a mano en el review sigue funcionando.
 - Música: campo 'Empezar la canción en: m:ss' en el review (junto al selector); se guarda en options.musicStart y los re-renders lo respetan.
 - Música: al SUBIR una canción se abre un recortador (player + 'Empezar aquí') y se guarda ya cortada, permanente; botón ✂ en cada pista para cortar las ya subidas (POST /music con start, POST /music/:name/trim). Se quitó el campo 'Empezar la canción en'.
+- Review: se restauró la línea de tiempo (arrastrar sobre el audio = corte manual para borrar espacios que no se detectaron; bordes arrastrables, se alinea a palabras). Recortador de música ahora con inicio Y final.

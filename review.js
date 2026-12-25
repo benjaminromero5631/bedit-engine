@@ -336,6 +336,7 @@ function render(d) {
     h += '<div class="mode"><button id="m1">Quitar palabras</button><button id="m2">Editar texto</button><button id="m3">Mover tiempo</button></div>';
     h += '<div class="words" id="words"></div>';
   h += '<div class="legend"><span style="color:var(--rep)">naranja</span> = repetición quitada sola · <span style="color:var(--usr)">rojo</span> = la quitaste tú · <span style="box-shadow:inset 0 -2px 0 var(--sus)">subrayado</span> = revisar (incluye confianza baja de Whisper; pasa el cursor para ver el dato) · gris = muletilla/corte · <span style="border-bottom:2px dashed var(--ac)">subrayado punteado</span> = editada/movida. La confianza baja solo marca revisión, no borra la palabra. "Quitar palabras": toca una palabra para quitarla (se corta su audio también); toca otra vez para recuperarla (verde) y otra más para dejarla como estaba. Las palabras grises ya estaban cortadas: tócalas si igual se oyen. "Editar texto": toca para corregir. "Mover tiempo": toca y escribe cuántos cuadros (1/30s) desplazar esa palabra/subtítulo.</div>';
+  h += '<div class="tl"><div class="legend" style="margin-top:0">Línea de tiempo del video original: amarillo rayado = tramo que se quitará automáticamente; rojo = corte manual. El cursor sigue el video aunque haya cortes. Arrastra sobre el audio para añadir un corte manual; si toca palabras, aparecerá un aviso antes de aplicar.</div><div class="tl-scroll"><div id="tlwrap" class="tl-wrap"></div></div><div id="tllist" class="tl-list"></div><div id="tlwarning" class="tl-warning"></div></div>';
   } else {
     h += '<p class="msg">Este video es de una versión anterior: se puede ver y aprobar, pero no editar palabras.</p>';
   }
@@ -353,7 +354,7 @@ function render(d) {
   }
   h += '<div class="music"><div class="mhead"><b>🎵 Música</b><button id="mUp">Subir canción</button></div>' +
     '<input type="file" id="mFile" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.flac,video/mp4,video/quicktime,.mov" style="display:none">' +
-    '<div class="legend" style="margin:6px 0 0">Click en una pista para aplicarla al toque (queda de fondo, bajo volumen, sin tapar tu voz). Dale play al video para escucharla ya mezclada. ★ = predeterminada para videos nuevos. ✂ = cortar el principio de la canción (permanente). Al subir una canción nueva te deja elegir desde dónde empieza.</div>' +
+    '<div class="legend" style="margin:6px 0 0">Click en una pista para aplicarla al toque (queda de fondo, bajo volumen, sin tapar tu voz). Dale play al video para escucharla ya mezclada. ★ = predeterminada para videos nuevos. ✂ = cortar el inicio y/o el final de la canción (permanente). Al subir una canción nueva te deja elegir desde dónde empieza y dónde termina.</div>' +
     '<div class="mlist" id="mList"><span class="msg">Cargando…</span></div></div>';
   if (d.zernioEnabled && st === 'pendiente') h += '<div class="panel" style="margin:10px 0"><b>📅 Al aprobar se programa solo en Instagram y TikTok (próximo horario libre)</b><div style="margin-top:6px">Publicar en: <label><input type="checkbox" id="pfIg" checked> Instagram</label> <label><input type="checkbox" id="pfTt" checked> TikTok</label> · Hora (opcional): <input type="time" id="schedAt"><label style="display:block;margin-top:4px"><input type="checkbox" id="ttDraft"> Enviar a borradores de TikTok (elegir la música en la app)</label></div><label style="display:block;margin-top:6px"><input type="checkbox" id="pubNow"> Publicar ahora (sin esperar el horario)</label><textarea id="caption" rows="3" style="width:100%;margin-top:6px" placeholder="Opcional: si lo dejas vacío, el texto de Instagram se arma solo con tus primeras frases">' + esc(d.caption || '') + '</textarea></div>';
   if (d.zernioEnabled && st === 'aprobado' && !(d.zernio && (d.zernio.postId || d.zernio.status === 'programando'))) h += '<div class="panel" style="margin:10px 0"><b>📅 Este video aún no está en redes</b><div style="margin-top:6px">Publicar en: <label><input type="checkbox" id="pfIg" checked> Instagram</label> <label><input type="checkbox" id="pfTt" checked> TikTok</label> · Hora (opcional): <input type="time" id="schedAt"><label style="display:block;margin-top:4px"><input type="checkbox" id="ttDraft"> Enviar a borradores de TikTok (elegir la música en la app)</label></div><label style="display:block;margin-top:6px"><input type="checkbox" id="pubNow"> Publicar ahora (sin esperar el horario)</label><textarea id="caption" rows="3" style="width:100%;margin-top:6px" placeholder="Opcional: vacío = se arma solo con tus primeras frases (TikTok lleva siempre el texto fijo)">' + esc(d.caption || '') + '</textarea><button class="pri" id="schedNow" style="margin-top:6px">Programar en Instagram + TikTok</button></div>';
@@ -376,6 +377,7 @@ function render(d) {
     document.getElementById('m2').onclick = function () { setMode('editar'); };
     document.getElementById('m3').onclick = function () { setMode('mover'); };
     document.getElementById('apply').onclick = apply;
+    initTimeline(d);
     refreshInfo();
   }
   wireMusic(d);
@@ -731,19 +733,22 @@ function trimModal(o) {
   var bg = document.createElement('div'); bg.id = 'trimBg';
   bg.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:99;display:flex;align-items:center;justify-content:center;padding:16px';
   bg.innerHTML = '<div style="background:#16181d;border:1px solid #333;border-radius:12px;padding:16px;max-width:520px;width:100%">' +
-    '<b>✂ Cortar canción</b><div class="legend" style="margin:6px 0">' + esc(o.title) + '<br>Escúchala y, cuando llegues a la parte donde quieres que empiece, pulsa “Empezar aquí”. Lo anterior se borra para siempre de esta canción.</div>' +
+    '<b>✂ Cortar canción</b><div class="legend" style="margin:6px 0">' + esc(o.title) + '<br>Escúchala y, cuando llegues a la parte donde quieres que empiece, pulsa “Empezar aquí”; y donde quieres que termine, “Terminar aquí” (opcional). Lo que quede fuera se borra para siempre de esta canción.</div>' +
     '<audio id="trimAud" controls style="width:100%" src="' + o.src + '"></audio>' +
-    '<div style="margin:10px 0">Empieza en: <b id="trimAt">0:00</b> <button id="trimMark">Empezar aquí</button> <button id="trimTest">▶ Probar desde ahí</button></div>' +
+    '<div style="margin:10px 0">Empieza en: <b id="trimAt">0:00</b> <button id="trimMark">Empezar aquí</button> · Termina en: <b id="trimEnd">(final)</b> <button id="trimMarkEnd">Terminar aquí</button> <button id="trimClearEnd">Sin final</button></div><div style="margin-bottom:10px"><button id="trimTest">▶ Probar el tramo</button></div>' +
     '<div style="display:flex;gap:8px;justify-content:flex-end"><button id="trimCancel">Cancelar</button><button class="pri" id="trimSave">Guardar cortada</button></div></div>';
   document.body.appendChild(bg);
-  var aud = document.getElementById('trimAud'), at = document.getElementById('trimAt'), start = 0;
+  var aud = document.getElementById('trimAud'), at = document.getElementById('trimAt'), endEl = document.getElementById('trimEnd'), start = 0, end = 0, stopAt = 0;
   function close() { aud.pause(); bg.remove(); if (o.src.indexOf('blob:') === 0) URL.revokeObjectURL(o.src); }
-  document.getElementById('trimMark').onclick = function () { start = Math.floor(aud.currentTime); at.textContent = fmtMs(start); };
-  document.getElementById('trimTest').onclick = function () { aud.currentTime = start; aud.play(); };
+  aud.ontimeupdate = function () { if (stopAt && aud.currentTime >= stopAt) { aud.pause(); stopAt = 0; } };
+  document.getElementById('trimMark').onclick = function () { start = Math.floor(aud.currentTime); at.textContent = fmtMs(start); if (end && end <= start) { end = 0; endEl.textContent = '(final)'; } };
+  document.getElementById('trimMarkEnd').onclick = function () { var t = Math.ceil(aud.currentTime); if (t <= start + 4) { alert('El final debe quedar después del inicio'); return; } end = t; endEl.textContent = fmtMs(end); };
+  document.getElementById('trimClearEnd').onclick = function () { end = 0; endEl.textContent = '(final)'; };
+  document.getElementById('trimTest').onclick = function () { aud.currentTime = start; stopAt = end ? Math.min(end, start + 20) : 0; aud.play(); };
   document.getElementById('trimCancel').onclick = function () { close(); if (o.cancel) o.cancel(); };
   document.getElementById('trimSave').onclick = function () {
     var b = this; b.disabled = true; b.textContent = 'Guardando…';
-    o.save(start).then(close).catch(function (e) { alert('Error: ' + e.message); b.disabled = false; b.textContent = 'Guardar cortada'; });
+    o.save(start, end).then(close).catch(function (e) { alert('Error: ' + e.message); b.disabled = false; b.textContent = 'Guardar cortada'; });
   };
 }
 function wireMusic(d) {
@@ -751,8 +756,8 @@ function wireMusic(d) {
   if (up) up.onclick = function () { file.click(); };
   if (file) file.onchange = function () {
     var f = file.files[0]; if (!f) return;
-    trimModal({ title: f.name, src: URL.createObjectURL(f), save: function (start) {
-      var fd = new FormData(); fd.append('start', String(start)); fd.append('name', f.name); fd.append('file', f);
+    trimModal({ title: f.name, src: URL.createObjectURL(f), save: function (start, end) {
+      var fd = new FormData(); fd.append('start', String(start)); fd.append('end', String(end || 0)); fd.append('name', f.name); fd.append('file', f);
       var box = document.getElementById('mList'); if (box) box.innerHTML = '<span class="msg">Subiendo y cortando…</span>';
       return fetch('/music', { method: 'POST', headers: { Authorization: 'Bearer ' + TOKEN }, body: fd })
         .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j; }); })
@@ -791,9 +796,9 @@ function loadMusicList(d) {
       el.onclick = function (ev) {
         ev.stopPropagation();
         var name = el.getAttribute('data-cut');
-        trimModal({ title: name, src: '/phrase-broll/music-preview/' + encodeURIComponent(name) + '?t=' + encodeURIComponent(TOKEN), save: function (start) {
-          if (!start) return Promise.reject(new Error('Pulsa “Empezar aquí” en el momento donde quieres que empiece'));
-          return api('/music/' + encodeURIComponent(name) + '/trim', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ start: start }) }).then(function () { loadMusicList(d); });
+        trimModal({ title: name, src: '/phrase-broll/music-preview/' + encodeURIComponent(name) + '?t=' + encodeURIComponent(TOKEN), save: function (start, end) {
+          if (!start && !end) return Promise.reject(new Error('Marca el inicio (“Empezar aquí”) o el final (“Terminar aquí”)'));
+          return api('/music/' + encodeURIComponent(name) + '/trim', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ start: start, end: end || 0 }) }).then(function () { loadMusicList(d); });
         } });
       };
     });

@@ -97,3 +97,4 @@ B Edit es el sistema personal de edición automática de videos cortos verticale
 - 2026-12-24: En posts solo de TikTok, el texto general (content) también es el fijo de TikTok (nunca el de Instagram) y no se genera texto de Instagram. Aprobar con force:true limpia job.zernio para reprogramar.
 - 2026-12-24: scheduleAt también acepta fecha exacta "YYYY-MM-DD HH:MM" (hora de ZERNIO_TZ).
 - 2026-12-25: Casilla "Enviar a borradores de TikTok" al aprobar → tiktokSettings.draft=true (Creator Inbox, entrega inmediata; se publica desde la app para elegir sonido). Pendiente verificar si Zernio rellena la descripción en el borrador.
+- Música en videos con gancho: ahora se puede elegir pista (selector del review) y se mezcla sobre todo el video, gancho incluido; el render con gancho aplica la música tras pegar el gancho.

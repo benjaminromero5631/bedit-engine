@@ -256,20 +256,24 @@ export async function renderVideo({ dir, input, info, plan, music, brollEvents =
  * Cambia solo la música de un video ya renderizado, sin re-renderizar el video (rápido, ~segundos).
  * Reusa voice.wav del último render y el video de final.mp4 (copiado sin recodificar).
  */
-export async function applyMusicOnly({ dir, outDur, music }) {
+export async function applyMusicOnly({ dir, outDur, music, audioK = '192k' }) {
   const voice = path.join(dir, 'voice.wav');
+  const hookVoice = path.join(dir, 'hook_voice.wav');
   const finalPath = path.join(dir, 'final.mp4');
   const tmp = path.join(dir, `final_tmp_${Date.now()}.mp4`);
   try { await fs.access(voice); } catch { throw new Error('Este video no tiene un render previo del que partir'); }
-  try { await fs.access(path.join(dir, 'hook.mp4')); throw new Error('Los videos con gancho van sin música'); } catch (e) { if (e.message.startsWith('Los videos')) throw e; }
-  // inputs: [0]=final.mp4 (solo usamos su video), [1]=voice.wav, [2]=música (si hay)
-  const { filter: audioFilter, musicArgs } = await musicAudioFilter(music, outDur, '1:a', 2);
+  // con gancho: la pista limpia es el audio del gancho + la voz del cuerpo (la música cubre todo el video)
+  let hasHook = false;
+  try { await fs.access(path.join(dir, 'hook.mp4')); await fs.access(hookVoice); hasHook = true; } catch { /* sin gancho */ }
+  // inputs: [0]=final.mp4 (solo su video), [1]=voice.wav (o [1]=hook_voice, [2]=voice), luego la música
+  const { filter: musicFilter, musicArgs } = await musicAudioFilter(music, outDur, hasHook ? 'hv' : '1:a', hasHook ? 3 : 2);
+  const audioFilter = hasHook ? `[1:a][2:a]concat=n=2:v=0:a=1,aresample=48000[hv];${musicFilter}` : musicFilter;
   const args = [
     '-y', '-v', 'error', '-nostats',
-    '-i', finalPath, '-i', voice, ...musicArgs,
+    '-i', finalPath, ...(hasHook ? ['-i', hookVoice] : []), '-i', voice, ...musicArgs,
     '-filter_complex', audioFilter,
     '-map', '0:v', '-map', '[aout]',
-    '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000',
+    '-c:v', 'copy', '-c:a', 'aac', '-b:a', audioK, '-ar', '48000',
     '-t', f4(outDur), '-movflags', '+faststart', tmp,
   ];
   await run('ffmpeg', args);

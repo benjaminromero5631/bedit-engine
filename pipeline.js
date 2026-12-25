@@ -4,7 +4,7 @@ import { probe, extractAudio16k } from './media.js';
 import { transcribe } from './transcribe.js';
 import { makePlan, replan, editPlan } from './core/plan.js';
 import { keepFromCuts } from './core/cuts.js';
-import { renderVideo } from './render.js';
+import { renderVideo, applyMusicOnly } from './render.js';
 import { brollFile } from './broll.js';
 import { detectHook, detectChin, buildHook, prependHook, HOOK_SECONDS } from './hookRender.js';
 import { PRESET } from './core/config.js';
@@ -13,14 +13,16 @@ const round = (x) => Math.round(x * 1000) / 1000;
 
 /** Render del cuerpo (+ gancho delante si el proyecto lo tiene). Con gancho, el cuerpo se
  * renderiza aparte (body.mp4) y luego se pega: gancho 3 s + cuerpo = final.mp4. */
-async function renderWithHook({ dir, input, info, hook, signal, onProgress, quality = 'preview', ...rest }) {
-  if (!hook) return renderVideo({ dir, input, info, signal, onProgress, ...rest });
+async function renderWithHook({ dir, input, info, hook, signal, onProgress, quality = 'preview', music = null, ...rest }) {
+  if (!hook) return renderVideo({ dir, input, info, signal, onProgress, music, ...rest });
   onProgress?.(0);
   const preview = quality !== 'final';
   await buildHook({ dir, input: hook.hookFile ? path.join(dir, hook.hookFile) : input, info: hook.hookInfo || info, hook, signal, preview });
   const stats = await renderVideo({ dir, input, info, signal, ...rest, hookMode: { subtitleY: hook.subtitleY, preview }, outputFile: 'body.mp4', voiceFile: 'voice.wav', onProgress: (p) => onProgress?.(0.15 + 0.8 * p) });
   await prependHook({ dir, bodyFile: path.join(dir, 'body.mp4'), bodyVoice: path.join(dir, 'voice.wav'), audioK: preview ? '192k' : '320k' });
   await fs.rm(path.join(dir, 'body.mp4'), { force: true });
+  // la música va después de pegar el gancho, para que suene continua de principio a fin
+  if (music) await applyMusicOnly({ dir, outDur: stats.duration + HOOK_SECONDS, music, audioK: preview ? '192k' : '320k' });
   onProgress?.(1);
   return { ...stats, file: path.join(dir, 'final.mp4'), duration: stats.duration + HOOK_SECONDS, frames: stats.frames + HOOK_SECONDS * 30, hook: true, quality: preview ? 'preview' : 'final' };
 }
@@ -74,8 +76,8 @@ export async function processJob({ dir, input, options = {}, music, setStatus, s
   };
   await fs.writeFile(path.join(dir, 'project.json'), JSON.stringify(project, (k, v) => (typeof v === 'number' ? round(v) : v), 1));
   setStatus('renderizando', 0.1);
-  const stats = await renderWithHook({ dir, input, info, hook, plan, music: hook ? null : music, signal, onProgress: (p) => setStatus('renderizando', 0.1 + 0.9 * p) });
-  return { ...stats, phrases: plan.phrases.length, cuts: plan.cuts.length, zooms: plan.zoomEvents.length, musicName: hook ? null : music?.name || null, ...(hookError ? { hookError } : {}) };
+  const stats = await renderWithHook({ dir, input, info, hook, plan, music, signal, onProgress: (p) => setStatus('renderizando', 0.1 + 0.9 * p) });
+  return { ...stats, phrases: plan.phrases.length, cuts: plan.cuts.length, zooms: plan.zoomEvents.length, musicName: music?.name || null, ...(hookError ? { hookError } : {}) };
 }
 
 /** Re-render con un project.json revisado (textos, cortes, zooms editados). */
@@ -97,9 +99,9 @@ export async function rerenderJob({ dir, input, project, music, setStatus, signa
     brollEvents.push({ ...event, file });
   }
   const hook = project.hook || null;
-  const stats = await renderWithHook({ dir, input, info, hook, plan, music: hook ? null : music, brollEvents, signal, quality, onProgress: (p) => setStatus('renderizando', 0.02 + 0.98 * p) });
+  const stats = await renderWithHook({ dir, input, info, hook, plan, music, brollEvents, signal, quality, onProgress: (p) => setStatus('renderizando', 0.02 + 0.98 * p) });
   await fs.writeFile(path.join(dir, 'project.json'), JSON.stringify(merged, (k, v) => (typeof v === 'number' ? round(v) : v), 1));
-  return { ...stats, phrases: plan.phrases.length, cuts: plan.cuts.length, zooms: plan.zoomEvents.length, musicName: hook ? null : music?.name || null };
+  return { ...stats, phrases: plan.phrases.length, cuts: plan.cuts.length, zooms: plan.zoomEvents.length, musicName: music?.name || null };
 }
 
 /** Aplica lo que Benjamin cambió en la revisión (palabras quitadas/recuperadas, texto, tiempo de palabras, cortes manuales en la línea de tiempo) y devuelve el project.json nuevo (sin renderizar). */

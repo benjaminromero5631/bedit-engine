@@ -100,3 +100,4 @@ B Edit es el sistema personal de edición automática de videos cortos verticale
 - Música en videos con gancho: ahora se puede elegir pista (selector del review) y se mezcla sobre todo el video, gancho incluido; el render con gancho aplica la música tras pegar el gancho.
 - Música: ahora se asigna AL AZAR (sin repetir la última) a todo video, también con gancho; un re-render conserva la pista del render anterior. Elegir pista a mano en el review sigue funcionando.
 - Música: campo 'Empezar la canción en: m:ss' en el review (junto al selector); se guarda en options.musicStart y los re-renders lo respetan.
+- Música: al SUBIR una canción se abre un recortador (player + 'Empezar aquí') y se guarda ya cortada, permanente; botón ✂ en cada pista para cortar las ya subidas (POST /music con start, POST /music/:name/trim). Se quitó el campo 'Empezar la canción en'.

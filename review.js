@@ -353,9 +353,8 @@ function render(d) {
   }
   h += '<div class="music"><div class="mhead"><b>🎵 Música</b><button id="mUp">Subir canción</button></div>' +
     '<input type="file" id="mFile" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.flac,video/mp4,video/quicktime,.mov" style="display:none">' +
-    '<div class="legend" style="margin:6px 0 0">Click en una pista para aplicarla al toque (queda de fondo, bajo volumen, sin tapar tu voz). Dale play al video para escucharla ya mezclada. ★ = predeterminada para videos nuevos.</div>' +
-    '<div class="mlist" id="mList"><span class="msg">Cargando…</span></div>' +
-    '<div style="margin-top:8px">Empezar la canción en: <input id="mStart" size="6" placeholder="0:00" value="' + fmtMs(d.musicStart || 0) + '"> <button id="mStartBtn">Aplicar</button> <span class="msg">(minuto:segundo de la canción, ej. 0:42)</span></div></div>';
+    '<div class="legend" style="margin:6px 0 0">Click en una pista para aplicarla al toque (queda de fondo, bajo volumen, sin tapar tu voz). Dale play al video para escucharla ya mezclada. ★ = predeterminada para videos nuevos. ✂ = cortar el principio de la canción (permanente). Al subir una canción nueva te deja elegir desde dónde empieza.</div>' +
+    '<div class="mlist" id="mList"><span class="msg">Cargando…</span></div></div>';
   if (d.zernioEnabled && st === 'pendiente') h += '<div class="panel" style="margin:10px 0"><b>📅 Al aprobar se programa solo en Instagram y TikTok (próximo horario libre)</b><div style="margin-top:6px">Publicar en: <label><input type="checkbox" id="pfIg" checked> Instagram</label> <label><input type="checkbox" id="pfTt" checked> TikTok</label> · Hora (opcional): <input type="time" id="schedAt"><label style="display:block;margin-top:4px"><input type="checkbox" id="ttDraft"> Enviar a borradores de TikTok (elegir la música en la app)</label></div><label style="display:block;margin-top:6px"><input type="checkbox" id="pubNow"> Publicar ahora (sin esperar el horario)</label><textarea id="caption" rows="3" style="width:100%;margin-top:6px" placeholder="Opcional: si lo dejas vacío, el texto de Instagram se arma solo con tus primeras frases">' + esc(d.caption || '') + '</textarea></div>';
   if (d.zernioEnabled && st === 'aprobado' && !(d.zernio && (d.zernio.postId || d.zernio.status === 'programando'))) h += '<div class="panel" style="margin:10px 0"><b>📅 Este video aún no está en redes</b><div style="margin-top:6px">Publicar en: <label><input type="checkbox" id="pfIg" checked> Instagram</label> <label><input type="checkbox" id="pfTt" checked> TikTok</label> · Hora (opcional): <input type="time" id="schedAt"><label style="display:block;margin-top:4px"><input type="checkbox" id="ttDraft"> Enviar a borradores de TikTok (elegir la música en la app)</label></div><label style="display:block;margin-top:6px"><input type="checkbox" id="pubNow"> Publicar ahora (sin esperar el horario)</label><textarea id="caption" rows="3" style="width:100%;margin-top:6px" placeholder="Opcional: vacío = se arma solo con tus primeras frases (TikTok lleva siempre el texto fijo)">' + esc(d.caption || '') + '</textarea><button class="pri" id="schedNow" style="margin-top:6px">Programar en Instagram + TikTok</button></div>';
   if (d.zernio) h += '<div class="legend" style="margin:6px 0">' + (d.zernio.status === 'programado' ? '📅 Programado: ' + esc(new Date(d.zernio.scheduledFor).toLocaleString('es-CL', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) + ' · ' + esc((d.zernio.platforms || []).join(' + ')) : (d.zernio.status === 'error' ? '⚠️ No se pudo programar en Zernio: ' + esc(d.zernio.error || '') : '⏳ Programando en Zernio…')) + '</div>';
@@ -727,29 +726,38 @@ function outputAtSource(t) {
 }
 
 function fmtMs(t) { t = Math.max(0, Math.round(t)); return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2); }
-function parseMs(s) { s = String(s || '').trim().replace(',', '.'); if (!s) return 0; var p = s.split(':'); var n = p.length === 2 ? Number(p[0]) * 60 + Number(p[1]) : Number(p[0]); return Number.isFinite(n) && n >= 0 ? n : NaN; }
-function wireMusic(d) {
-  var sb = document.getElementById('mStartBtn');
-  if (sb) sb.onclick = function () {
-    var cur0 = d.musicOff ? null : (d.musicName || null);
-    if (!cur0) { alert('Primero elige una canción.'); return; }
-    var t = parseMs(document.getElementById('mStart').value);
-    if (isNaN(t)) { alert('Escribe el inicio como minuto:segundo, ej. 0:42'); return; }
-    var box = document.getElementById('mList'); if (box) box.innerHTML = '<span class="msg">Aplicando…</span>';
-    api('/jobs/' + cur + '/music', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ musicName: cur0, musicStart: t }) })
-      .then(function () { openJob(cur); })
-      .catch(function (e) { alert('Error: ' + e.message); loadMusicList(d); });
+function trimModal(o) {
+  var old = document.getElementById('trimBg'); if (old) old.remove();
+  var bg = document.createElement('div'); bg.id = 'trimBg';
+  bg.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:99;display:flex;align-items:center;justify-content:center;padding:16px';
+  bg.innerHTML = '<div style="background:#16181d;border:1px solid #333;border-radius:12px;padding:16px;max-width:520px;width:100%">' +
+    '<b>✂ Cortar canción</b><div class="legend" style="margin:6px 0">' + esc(o.title) + '<br>Escúchala y, cuando llegues a la parte donde quieres que empiece, pulsa “Empezar aquí”. Lo anterior se borra para siempre de esta canción.</div>' +
+    '<audio id="trimAud" controls style="width:100%" src="' + o.src + '"></audio>' +
+    '<div style="margin:10px 0">Empieza en: <b id="trimAt">0:00</b> <button id="trimMark">Empezar aquí</button> <button id="trimTest">▶ Probar desde ahí</button></div>' +
+    '<div style="display:flex;gap:8px;justify-content:flex-end"><button id="trimCancel">Cancelar</button><button class="pri" id="trimSave">Guardar cortada</button></div></div>';
+  document.body.appendChild(bg);
+  var aud = document.getElementById('trimAud'), at = document.getElementById('trimAt'), start = 0;
+  function close() { aud.pause(); bg.remove(); if (o.src.indexOf('blob:') === 0) URL.revokeObjectURL(o.src); }
+  document.getElementById('trimMark').onclick = function () { start = Math.floor(aud.currentTime); at.textContent = fmtMs(start); };
+  document.getElementById('trimTest').onclick = function () { aud.currentTime = start; aud.play(); };
+  document.getElementById('trimCancel').onclick = function () { close(); if (o.cancel) o.cancel(); };
+  document.getElementById('trimSave').onclick = function () {
+    var b = this; b.disabled = true; b.textContent = 'Guardando…';
+    o.save(start).then(close).catch(function (e) { alert('Error: ' + e.message); b.disabled = false; b.textContent = 'Guardar cortada'; });
   };
+}
+function wireMusic(d) {
   var up = document.getElementById('mUp'), file = document.getElementById('mFile');
   if (up) up.onclick = function () { file.click(); };
   if (file) file.onchange = function () {
     var f = file.files[0]; if (!f) return;
-    var fd = new FormData(); fd.append('file', f); fd.append('name', f.name);
-    var box = document.getElementById('mList'); if (box) box.innerHTML = '<span class="msg">Subiendo…</span>';
-    fetch('/music', { method: 'POST', headers: { Authorization: 'Bearer ' + TOKEN }, body: fd })
-      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j; }); })
-      .then(function () { file.value = ''; loadMusicList(d); })
-      .catch(function (e) { alert('Error al subir: ' + e.message); loadMusicList(d); });
+    trimModal({ title: f.name, src: URL.createObjectURL(f), save: function (start) {
+      var fd = new FormData(); fd.append('start', String(start)); fd.append('name', f.name); fd.append('file', f);
+      var box = document.getElementById('mList'); if (box) box.innerHTML = '<span class="msg">Subiendo y cortando…</span>';
+      return fetch('/music', { method: 'POST', headers: { Authorization: 'Bearer ' + TOKEN }, body: fd })
+        .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j; }); })
+        .then(function () { file.value = ''; loadMusicList(d); });
+    }, cancel: function () { file.value = ''; } });
   };
   loadMusicList(d);
 }
@@ -762,13 +770,13 @@ function loadMusicList(d) {
     tracks.forEach(function (t) {
       h += '<span class="mtrk' + (sel === t ? ' on' : '') + '" data-pick="' + esc(t) + '">' +
         '<span class="star' + (def === t ? ' on' : '') + '" data-star="' + esc(t) + '" title="Hacer predeterminada">★</span> ' +
-        esc(t) + ' <span class="x" data-del="' + esc(t) + '" title="Borrar">✕</span></span>';
+        esc(t) + ' <span class="x" data-cut="' + esc(t) + '" title="Cortar el principio">✂</span> <span class="x" data-del="' + esc(t) + '" title="Borrar">✕</span></span>';
     });
     if (!tracks.length) h += '<span class="msg">Sube tu primera canción.</span>';
     box.innerHTML = h;
     Array.prototype.forEach.call(box.querySelectorAll('[data-pick]'), function (el) {
       el.onclick = function (ev) {
-        if (ev.target.closest('[data-star],[data-del]')) return;
+        if (ev.target.closest('[data-star],[data-del],[data-cut]')) return;
         pickMusic(d, el.getAttribute('data-pick') || null);
       };
     });
@@ -777,6 +785,16 @@ function loadMusicList(d) {
         ev.stopPropagation();
         api('/music/default', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: el.getAttribute('data-star') }) })
           .then(function () { loadMusicList(d); });
+      };
+    });
+    Array.prototype.forEach.call(box.querySelectorAll('[data-cut]'), function (el) {
+      el.onclick = function (ev) {
+        ev.stopPropagation();
+        var name = el.getAttribute('data-cut');
+        trimModal({ title: name, src: '/phrase-broll/music-preview/' + encodeURIComponent(name) + '?t=' + encodeURIComponent(TOKEN), save: function (start) {
+          if (!start) return Promise.reject(new Error('Pulsa “Empezar aquí” en el momento donde quieres que empiece'));
+          return api('/music/' + encodeURIComponent(name) + '/trim', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ start: start }) }).then(function () { loadMusicList(d); });
+        } });
       };
     });
     Array.prototype.forEach.call(box.querySelectorAll('[data-del]'), function (el) {
@@ -792,7 +810,7 @@ function loadMusicList(d) {
 function pickMusic(d, name) {
   var box = document.getElementById('mList');
   if (box) box.innerHTML = '<span class="msg">Aplicando…</span>';
-  api('/jobs/' + cur + '/music', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ musicName: name, musicStart: name ? parseMs((document.getElementById('mStart') || {}).value) || 0 : 0 }) })
+  api('/jobs/' + cur + '/music', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ musicName: name }) })
     .then(function () { openJob(cur); })
     .catch(function (e) { alert('Error: ' + e.message); loadMusicList(d); });
 }

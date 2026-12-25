@@ -42,6 +42,22 @@ const readBody = (req, max = 20e6) => new Promise((resolve, reject) => {
 });
 
 /** Recibe un multipart: guarda el archivo del campo `field` en `target` y devuelve los demás campos. */
+
+/** Corta el principio de una pista (permanente): deja el audio desde `start` segundos. Mantiene el formato. */
+async function trimTrackFile(file, start) {
+  const ext = (path.extname(file) || '.mp3').slice(1).toLowerCase();
+  const codec = { mp3: ['-c:a', 'libmp3lame', '-q:a', '2'], m4a: ['-c:a', 'aac', '-b:a', '192k'], aac: ['-c:a', 'aac', '-b:a', '192k'], wav: ['-c:a', 'pcm_s16le'], ogg: ['-c:a', 'libvorbis', '-q:a', '6'], flac: ['-c:a', 'flac'] }[ext] || ['-c:a', 'libmp3lame', '-q:a', '2'];
+  const { stdout } = await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]);
+  const dur = Number(stdout.toString().trim());
+  if (!Number.isFinite(dur) || start >= dur - 5) throw new Error('El inicio queda muy cerca del final de la canción');
+  const tmp = path.join(path.dirname(file), `.trim-${crypto.randomBytes(4).toString('hex')}.${ext}`);
+  try {
+    await run('ffmpeg', ['-y', '-v', 'error', '-ss', String(start), '-i', file, '-vn', '-map_metadata', '-1', ...codec, tmp]);
+    await fsp.rename(tmp, file);
+  } catch (e) { await fsp.rm(tmp, { force: true }); throw e; }
+}
+const pickStart = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.min(n, 3600) : 0; };
+
 function receiveFile(req, target, field, maxFileSize = 3e9) {
   return new Promise((resolve, reject) => {
     const bb = Busboy({ headers: req.headers, limits: { fileSize: maxFileSize, files: 1 } });
@@ -475,17 +491,20 @@ const server = http.createServer(async (req, res) => {
       const { fields, filename } = await receiveFile(req, tmp, 'file');
       const srcName = fields.name || filename || 'pista.mp3';
       const isVideo = /\.(mp4|mov|m4v|webm)$/i.test(srcName);
+      const upStart = pickStart(fields.start);
       if (isVideo) {
         const name = path.basename(srcName).replace(/\.[^.]+$/, '').replace(/[^\w\-. ()áéíóúñÁÉÍÓÚÑ]/g, '_').slice(0, 80) + '.m4a';
         const dest = path.join(MUSIC, name);
-        try { await run('ffmpeg', ['-y', '-v', 'error', '-i', tmp, '-vn', '-acodec', 'aac', '-b:a', '192k', dest]); }
+        try { await run('ffmpeg', ['-y', '-v', 'error', ...(upStart ? ['-ss', String(upStart)] : []), '-i', tmp, '-vn', '-acodec', 'aac', '-b:a', '192k', dest]); }
         catch (e) { await fsp.rm(tmp, { force: true }); return send(res, 400, { error: 'No se pudo sacar el audio de ese video' }); }
         await fsp.rm(tmp, { force: true });
         return send(res, 200, { ok: true, name });
       }
       const name = path.basename(srcName).replace(/[^\w\-. ()áéíóúñÁÉÍÓÚÑ]/g, '_');
       if (!/\.(mp3|m4a|wav|aac|ogg|flac)$/i.test(name)) { await fsp.rm(tmp, { force: true }); return send(res, 400, { error: 'Formato de música no soportado' }); }
-      await fsp.rename(tmp, path.join(MUSIC, name));
+      const destFile = path.join(MUSIC, name);
+      await fsp.rename(tmp, destFile);
+      if (upStart) { try { await trimTrackFile(destFile, upStart); } catch (e) { await fsp.rm(destFile, { force: true }); return send(res, 400, { error: e.message }); } }
       return send(res, 200, { ok: true, name });
     }
     if (p === '/music/default' && req.method === 'POST') {
@@ -504,6 +523,17 @@ const server = http.createServer(async (req, res) => {
       const ext = (path.extname(track.name) || '.mp3').slice(1).toLowerCase();
       const mime = { mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', aac: 'audio/aac', ogg: 'audio/ogg', flac: 'audio/flac' }[ext] || 'application/octet-stream';
       return streamFile(req, res, track.path, mime, track.name, 'inline');
+    }
+    let mt = p.match(/^\/music\/(.+)\/trim$/);
+    if (mt && req.method === 'POST') {
+      let body;
+      try { body = JSON.parse((await readBody(req)).toString('utf8')); } catch { return send(res, 400, { error: 'Cuerpo no es JSON' }); }
+      const track = await musicByName(decodeURIComponent(mt[1]));
+      if (!track) return send(res, 404, { error: 'Esa pista no existe' });
+      const st = pickStart(body.start);
+      if (!st) return send(res, 400, { error: 'Marca desde dónde quieres que empiece' });
+      try { await trimTrackFile(track.path, st); } catch (e) { return send(res, 400, { error: e.message }); }
+      return send(res, 200, { ok: true, name: track.name });
     }
     let m = p.match(/^\/music\/(.+)$/);
     if (m && req.method === 'DELETE') {

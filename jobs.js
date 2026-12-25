@@ -279,7 +279,8 @@ async function pump() {
         await concatClips(job.joinClips.map((rel) => path.join(dir, rel)), input);
         await fs.rm(path.join(dir, 'clips'), { recursive: true, force: true });
       }
-      const music = job.options.music === false ? null : (await musicByName(job.options.musicName || (job.kind === 'rerender' ? job.stats?.musicName : null))) || (await pickMusic());
+      let music = job.options.music === false ? null : (await musicByName(job.options.musicName || (job.kind === 'rerender' ? job.stats?.musicName : null))) || (await pickMusic());
+      if (music && Number(job.options.musicStart) > 0) music = { ...music, start: Number(job.options.musicStart) };
       let stats;
       if (job.kind === 'rerender') {
         const project = JSON.parse(await fs.readFile(path.join(dir, 'project_in.json'), 'utf8'));

@@ -87,22 +87,33 @@ def detect(a):
         cen = new
     order = np.argsort(-cen)                     # 0 = más grande (cerca), 2 = más chico (fondo)
 
-    def pick(key):
+    rng = np.random.default_rng(a.seed if a.seed is not None else None)
+    limit_s = None if a.hook_only else 0.35 * a.duration - 1
+
+    def pick(key, vary=False):
         picks, areas = [], []
         for k in order:
             idx = [i for i in range(len(cands)) if lab[i] == k]
+            if vary and limit_s is not None:
+                early = [i for i in idx if cands[i][0] <= limit_s]
+                idx = early or idx
             if not idx:
                 return None, None
-            j = min(idx, key=key)
+            idx.sort(key=key)
+            if vary:                              # varía: sortea entre las mejores tomas (las más quietas) de ese plano
+                top = idx[:max(3, min(14, int(np.ceil(len(idx) * 0.5))))]
+                j = int(rng.choice(top))
+            else:
+                j = idx[0]
             picks.append(round(cands[j][0], 2))
             areas.append(round(cands[j][1], 3))
         return picks, areas
 
-    # el segundo más quieto de cada plano; si eso dejara el cuerpo casi sin video, la primera toma estable
-    picks, areas = pick(lambda i: (cands[i][2], cands[i][0]))
+    # sortea entre las mejores tomas de cada plano (cada video sale distinto); si no se puede, la más quieta
+    picks, areas = pick(lambda i: (cands[i][2], cands[i][0]), vary=True)
     if picks is None:
         return {'ok': False, 'reason': 'Faltan planos distintos', 'areas': area.round(3).tolist()}
-    mode = 'más quieto'
+    mode = 'variado'
     if not a.hook_only and max(picks) + 1 > 0.35 * a.duration:
         picks, areas = pick(lambda i: cands[i][0])
         mode = 'primera toma estable'
@@ -242,6 +253,7 @@ if __name__ == '__main__':
     ap.add_argument('--font')
     ap.add_argument('--out')
     ap.add_argument('--hook-only', dest='hook_only', action='store_true')
+    ap.add_argument('--seed', type=int, default=None)
     ap.add_argument('--out-w', dest='out_w', type=int, default=W)
     ap.add_argument('--out-h', dest='out_h', type=int, default=H)
     ap.add_argument('--crf', type=int, default=12)

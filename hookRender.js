@@ -32,7 +32,7 @@ export async function detectHook({ input, info, hookOnly = false }) {
   const py = process.env.PYTHON || 'python3';
   const limit = Math.min(info.duration, 60);
   const { stdout } = await run(py, ['-I', await script(), 'detect', '--input', input, '--duration', String(limit), '--model', await model(),
-    '--vf-small', hookFilter(info, true), ...(hookOnly ? ['--hook-only'] : [])]);
+    '--vf-small', hookFilter(info, true), '--seed', String(Math.floor(Math.random() * 2 ** 31)), ...(hookOnly ? ['--hook-only'] : [])]);
   return JSON.parse(stdout.toString().trim().split('\n').pop());
 }
 

@@ -564,6 +564,23 @@ const server = http.createServer(async (req, res) => {
       }
       return send(res, 200, { queued, skipped });
     }
+    if (p === '/jobs/rerender-pending' && req.method === 'POST') {
+      // Vuelve a renderizar los pendientes con el código/ajustes actuales SIN tocar cortes, palabras ni tomas del gancho.
+      const queued = [], skipped = [];
+      for (const id of (await fsp.readdir(JOBS)).sort()) {
+        const job = await readJob(id);
+        if (!job || job.status !== 'listo' || job.approved || job.published || job.deleted) continue;
+        const dir = path.join(JOBS, id);
+        try {
+          const project = JSON.parse(await fsp.readFile(path.join(dir, 'project.json'), 'utf8'));
+          if (!Array.isArray(project.phrases) || !Array.isArray(project.cuts)) { skipped.push({ id, name: job.name, reason: 'project.json inválido' }); continue; }
+          await fsp.rm(path.join(dir, 'hook_plan.json'), { force: true });   // el gancho se rearma con las mismas tomas (color/calidad nuevos)
+          await enqueue(id, 'rerender', project);
+          queued.push({ id, name: job.name });
+        } catch (e) { skipped.push({ id, name: job.name, reason: String(e.message).slice(0, 180) }); }
+      }
+      return send(res, 202, { ok: true, queued, skipped });
+    }
     if (p === '/jobs/recut-pending' && req.method === 'POST') {
       const ids = (await fsp.readdir(JOBS)).sort();
       const queued = [], skipped = [];

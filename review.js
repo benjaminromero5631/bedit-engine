@@ -278,6 +278,7 @@ function drawList() {
   var readyJobs = formatJobs.filter(function (j) { return tab === 'aprobado' && stateOf(j) === 'aprobado' && j.status === 'listo'; });
   if (readyJobs.length) h += '<button id="downloadAll" class="download">⬇️ Descargar todos (' + readyJobs.length + ')</button><span id="downloadAllStatus" class="msg">Se descargarán como archivos separados y pasarán a Publicados.</span>';
   var recutCount = formatJobs.filter(function (j) { return stateOf(j) === 'pendiente' && j.status === 'listo'; }).length;
+  if (tab === 'pendiente' && recutCount) h += '<button id="rerenderPending" class="recut-pending" style="border-color:#4ade80;color:#86efac">Re-renderizar sin tocar cortes (' + recutCount + ')</button>';
   if (tab === 'pendiente' && recutCount) h += '<button id="recutPending" class="recut-pending">Aplicar cortes más fuertes (' + recutCount + ')</button>';
   h += '</div>';
   var rows = formatJobs.filter(function (j) { return stateOf(j) === tab; });
@@ -346,6 +347,17 @@ function drawList() {
     nvRefresh(); nvPump();
   };
   nvRefresh();
+  var rer = document.getElementById('rerenderPending');
+  if (rer) rer.onclick = function () {
+    var count = lastJobs.filter(function (j) { return stateOf(j) === 'pendiente' && j.status === 'listo'; }).length;
+    if (!count || !confirm('Se volverán a renderizar ' + count + ' videos pendientes con la música, calidad y gancho nuevos. NO se tocan cortes ni palabras. ¿Continuar?')) return;
+    rer.disabled = true; rer.textContent = 'Preparando ' + count + ' videos…';
+    api('/jobs/rerender-pending', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+      .then(function (result) {
+        listNotice = 'En cola para re-renderizar (sin tocar cortes): ' + result.queued.length + ' video(s).' + (result.skipped.length ? ' Se omitieron ' + result.skipped.length + '.' : '');
+        showList();
+      }).catch(function (e) { listNotice = 'No se pudo re-renderizar: ' + e.message; showList(); });
+  };
   var recut = document.getElementById('recutPending');
   if (recut) recut.onclick = function () {
     var count = lastJobs.filter(function (j) { return stateOf(j) === 'pendiente' && j.status === 'listo'; }).length;

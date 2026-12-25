@@ -166,7 +166,7 @@ export async function renderVideo({ dir, input, info, plan, music, brollEvents =
     ...brollEvents.flatMap((event) => ['-stream_loop', '-1', '-i', event.file]),
     '-filter_complex', graph,
     '-map', preview ? '[vsm]' : '[vout]', '-map', '[aout]',
-    '-c:v', 'libx264', '-preset', preview ? 'veryfast' : (hookMode ? 'slower' : (process.env.X264_PRESET || 'slow')), '-crf', preview ? '23' : (hookMode ? '12' : (process.env.X264_CRF || '17')),
+    '-c:v', 'libx264', '-preset', preview ? 'veryfast' : (hookMode ? 'slower' : (process.env.X264_PRESET || 'slow')), '-crf', preview ? '23' : (hookMode ? '12' : (process.env.X264_CRF || '14')),
     '-profile:v', 'high', '-level', '4.2', '-pix_fmt', 'yuv420p', '-r', String(FPS), '-g', '60',
     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
     '-c:a', 'aac', '-b:a', preview ? '192k' : (hookMode ? '320k' : '192k'), '-ar', '48000',

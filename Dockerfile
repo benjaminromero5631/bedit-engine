@@ -32,7 +32,7 @@ ENV NODE_ENV=production \
     PORT=8080 \
     WHISPER_MODEL=medium \
     X264_PRESET=slow \
-    X264_CRF=17
+    X264_CRF=14
 
 VOLUME /data
 EXPOSE 8080

@@ -35,7 +35,7 @@ def person_mask(model, bgr):
 def frames(inp, vf, start, count, fps, size):
     """Lee `count` cuadros BGR desde `start` s, ya con el filtro `vf` (escala/recorte/tonemap)."""
     w, h = size
-    cmd = ['ffmpeg', '-v', 'error', '-ss', f'{start:.4f}', '-i', inp, '-vf', f'{vf},fps={fps}', '-frames:v', str(count),
+    cmd = ['ffmpeg', '-v', 'error', '-ss', f'{start:.4f}', '-i', inp, '-vf', f'{vf},fps={fps},scale=in_color_matrix=bt709:in_range=tv:flags=bicubic+accurate_rnd+full_chroma_int', '-frames:v', str(count),
            '-pix_fmt', 'bgr24', '-f', 'rawvideo', '-']
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
     n = w * h * 3
@@ -193,7 +193,7 @@ def title_layers(text, font_path, seed=7):
             d = dst - ctr
             dst = np.stack([d[:, 0] * c - d[:, 1] * s_, d[:, 0] * s_ + d[:, 1] * c], 1) + ctr
             M = cv2.getPerspectiveTransform(src, dst.astype(np.float32))
-            warped = cv2.warpPerspective(L['tile'], M, (W, H), flags=cv2.INTER_LINEAR, borderValue=0)
+            warped = cv2.warpPerspective(L['tile'], M, (W, H), flags=cv2.INTER_CUBIC, borderValue=0)
             canvas = np.maximum(canvas, warped)
         layers.append(canvas)
     return layers
@@ -205,7 +205,7 @@ def render(a):
     layers = title_layers(plan['title'], a.font, plan.get('seed', 7))
     enc = subprocess.Popen(
         ['ffmpeg', '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-',
-         *(['-vf', f'scale={a.out_w}:{a.out_h}:flags=bicubic'] if a.out_w != W else []),
+         '-vf', (f'scale={a.out_w}:{a.out_h}:flags=bicubic+accurate_rnd,' if a.out_w != W else '') + 'scale=out_color_matrix=bt709:out_range=tv:flags=bicubic+accurate_rnd+full_chroma_int',
          '-c:v', 'libx264', '-preset', a.preset, '-crf', str(a.crf), '-profile:v', 'high', '-level', '4.2', '-pix_fmt', 'yuv420p', '-r', str(FPS), '-g', '60',
          '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', a.out],
         stdin=subprocess.PIPE)

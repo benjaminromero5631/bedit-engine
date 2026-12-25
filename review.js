@@ -447,6 +447,8 @@ function render(d) {
   }
   wireMusic(d);
   var v = document.getElementById('v');
+  v.onplay = function () { if (pvMode) pvLoop(); };
+  v.onseeked = function () { if (pvMode && v.paused) { var ks = pvKeep(), t = v.currentTime, ok = ks.some(function (k) { return t >= k.s - 0.005 && t < k.e; }); var m = document.getElementById('tlMarkMsg'); if (m) m.textContent = ok ? 'Vista previa: video original con tus cortes aplicados (sin subtítulos ni música). Para el resultado final, pulsa Aplicar.' : 'Estás dentro de un tramo cortado: al reproducir, salta al siguiente tramo.'; } };
   v.ontimeupdate = function () {
     var t = v.currentTime - hookOff, best = null, ts = v.currentTime;
     for (var k = 0; k < words.length; k++) {

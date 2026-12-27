@@ -3,7 +3,7 @@ import { editJob, strengthenJobCuts, updateHookProject } from './pipeline.js';
 import { applyMusicOnly, quantizeKeep } from './render.js';
 import { probe, run } from './media.js';
 import { REVIEW_HTML } from './review.js';
-import { HOOK_SECONDS } from './hookRender.js';
+import { HOOK_SECONDS, detectHook } from './hookRender.js';
 import { PHRASE_BROLL_HTML } from './phraseBrollReview.js';
 import { CONVERSACION_HTML } from './conversacionReview.js';
 import http from 'node:http';
@@ -563,6 +563,43 @@ const server = http.createServer(async (req, res) => {
         catch (e) { skipped.push({ id: j.id, name: j.name, reason: e.message }); }
       }
       return send(res, 200, { queued, skipped });
+    }
+    if (p === '/jobs/hook-resort-pending' && req.method === 'POST') {
+      // Sortea otras tomas del gancho (con el video del gancho de cada uno) y re-renderiza los pendientes. No toca cortes del cuerpo.
+      const todo = [], skipped = [];
+      for (const id of (await fsp.readdir(JOBS)).sort()) {
+        const job = await readJob(id);
+        if (!job || job.status !== 'listo' || job.approved || job.published || job.deleted) continue;
+        try {
+          const project = JSON.parse(await fsp.readFile(path.join(JOBS, id, 'project.json'), 'utf8'));
+          if (!project.hook?.hookFile) { skipped.push({ id, name: job.name, reason: 'sin video de gancho aparte' }); continue; }
+          todo.push({ id, name: job.name });
+        } catch (e) { skipped.push({ id, name: job.name, reason: String(e.message).slice(0, 120) }); }
+      }
+      (async () => {
+        for (const t of todo) {
+          try {
+            const dir = path.join(JOBS, t.id);
+            const project = JSON.parse(await fsp.readFile(path.join(dir, 'project.json'), 'utf8'));
+            const job = await readJob(t.id);
+            const hookPath = path.join(dir, project.hook.hookFile);
+            const hookInfo = project.hook.hookInfo || await probe(hookPath);
+            const old = JSON.stringify((project.hook.starts || []).map((x) => Math.round(x * 10)));
+            let starts = null;
+            for (let i = 0; i < 6 && !starts; i++) {
+              const d = await detectHook({ input: hookPath, info: hookInfo, hookOnly: true });
+              if (d?.ok && Array.isArray(d.starts) && d.starts.length === 3 && JSON.stringify(d.starts.map((x) => Math.round(x * 10))) !== old) starts = d.starts;
+            }
+            if (!starts) { console.log('[hook-resort] sin tomas nuevas para', t.id); continue; }
+            const next = await updateHookProject({ dir, project, patch: { starts } });
+            await updateJob(t.id, { options: { ...job.options, hook: next.hook } });
+            await fsp.rm(path.join(dir, 'hook_plan.json'), { force: true });
+            await enqueue(t.id, 'rerender', next);
+            console.log('[hook-resort]', t.id, old, '->', JSON.stringify(starts));
+          } catch (e) { console.log('[hook-resort] error', t.id, e.message); }
+        }
+      })();
+      return send(res, 202, { ok: true, queued: todo, skipped });
     }
     if (p === '/jobs/rerender-pending' && req.method === 'POST') {
       // Vuelve a renderizar los pendientes con el código/ajustes actuales SIN tocar cortes, palabras ni tomas del gancho.

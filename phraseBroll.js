@@ -14,6 +14,13 @@ const DRAFTS = path.join(ROOT, 'drafts');
 const INDEX = path.join(LIB, 'index.json');
 const STATE = path.join(ROOT, 'state.json');
 const W = 1080, H = 1920, FPS = 30;
+const MAX_PHRASE = 400;
+/** Caja de texto manipulable con el mouse: centro (cx,cy) y ancho w en fracciones del cuadro, scale = tamaño de letra (1 = el de siempre), sy = estiramiento vertical. */
+export function normalizeTextBox(b) {
+  if (b === null || b === undefined) return null;
+  const n = (v, lo, hi, d) => { const x = Number(v); return Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : d; };
+  return { cx: n(b.cx, 0.02, 0.98, 0.5), cy: n(b.cy, 0.02, 0.98, 0.5), w: n(b.w, 0.12, 1.2, 0.84), scale: n(b.scale, 0.3, 6, 1), sy: n(b.sy, 0.4, 3, 1) };
+}
 const active = new Map();
 const renderQueue = [];
 const queueLocks = new Map();
@@ -296,7 +303,7 @@ async function remember(draft) {
   await writeJson(STATE, state);
 }
 
-function drawPhrase(phrase, outPath, textStyle = 'blanco-grueso') {
+function drawPhrase(phrase, outPath, textStyle = 'blanco-grueso', box = null) {
   registerFonts();
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext('2d');
@@ -307,7 +314,9 @@ function drawPhrase(phrase, outPath, textStyle = 'blanco-grueso') {
   const outlined = false;
   const family = 'Inter';
   const manualLines = String(phrase || '').replace(/\r\n?/g, '\n').trim().split('\n');
-  let px = 46;
+  const tbx = normalizeTextBox(box);
+  const wrapW = tbx ? W * tbx.w : W * 0.84;
+  let px = tbx ? 46 * tbx.scale : 46;
   let lines = [];
   const wrap = (size) => {
       ctx.font = `${weight} ${size}px ${family}, sans-serif`;
@@ -318,7 +327,7 @@ function drawPhrase(phrase, outPath, textStyle = 'blanco-grueso') {
       let line = '';
       for (const word of words) {
         const next = line ? line + ' ' + word : word;
-        if (line && ctx.measureText(next).width > W * 0.84) { result.push(line); line = word; }
+        if (line && ctx.measureText(next).width > wrapW) { result.push(line); line = word; }
         else line = next;
       }
       if (line) result.push(line);
@@ -326,15 +335,17 @@ function drawPhrase(phrase, outPath, textStyle = 'blanco-grueso') {
     return result;
   };
   lines = wrap(px);
-  while ((lines.some((line) => ctx.measureText(line).width > W * 0.88) || lines.length * px * 1.18 > H * 0.72) && px > 22) { px -= 2; lines = wrap(px); }
-  const lineH = px * 1.18, y0 = H / 2 - ((lines.length - 1) * lineH) / 2;
-  ctx.save(); ctx.font = `${weight} ${px}px ${family}, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = style.color;
+  if (!tbx) while ((lines.some((line) => ctx.measureText(line).width > W * 0.88) || lines.length * px * 1.18 > H * 0.72) && px > 22) { px -= 2; lines = wrap(px); }
+  const lineH = px * 1.18, y0 = tbx ? -((lines.length - 1) * lineH) / 2 : H / 2 - ((lines.length - 1) * lineH) / 2;
+  ctx.save();
+  if (tbx) { ctx.translate(W * tbx.cx, H * tbx.cy); ctx.scale(1, tbx.sy); }
+  const X0 = tbx ? 0 : W / 2, maxW = tbx ? undefined : W * 0.88; ctx.font = `${weight} ${px}px ${family}, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = style.color;
   ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = px * 0.32; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = px * 0.06;
   if (outlined) { ctx.strokeStyle = 'rgba(0,0,0,0.9)'; ctx.lineWidth = 4; ctx.lineJoin = 'round'; }
   lines.forEach((line, i) => {
     if (!line) return;
-    if (outlined) ctx.strokeText(line, W / 2, y0 + i * lineH, W * 0.88);
-    ctx.fillText(line, W / 2, y0 + i * lineH, W * 0.88);
+    if (outlined) ctx.strokeText(line, X0, y0 + i * lineH, maxW);
+    ctx.fillText(line, X0, y0 + i * lineH, maxW);
   });
   ctx.restore();
   return fs.writeFile(outPath, canvas.toBuffer('image/png'));
@@ -378,13 +389,13 @@ async function ensurePhraseBase(draft) {
   return baseFile;
 }
 
-async function composePhraseOutput({ draft, baseFile, outputFile, phrase = draft.phrase, textStyle = draft.textStyle || 'blanco-grueso', musicName = draft.musicName }) {
+async function composePhraseOutput({ draft, baseFile, outputFile, phrase = draft.phrase, textStyle = draft.textStyle || 'blanco-grueso', musicName = draft.musicName, textBox = draft.textBox }) {
   const selectedMusic = String(musicName || '');
   const music = selectedMusic ? await musicByName(selectedMusic) : null;
   if (selectedMusic && !music) throw new Error('No pude acceder a la canción elegida; elige otra pista');
   const duration = Number(draft.duration) || draft.events.reduce((sum, event) => sum + Number(event.duration), 0);
   const overlayPath = path.join(draftDir(draft.id), 'phrase-overlay.png');
-  await drawPhrase(phrase, overlayPath, textStyle);
+  await drawPhrase(phrase, overlayPath, textStyle, textBox);
   const fade = Math.min(0.8, Math.max(0.15, duration / 12));
   const graph = [
     '[1:v]format=rgba[text]',
@@ -471,7 +482,7 @@ async function pumpPhraseRenders() {
 
 export async function createPhraseDraft(phrase, musicMode = 'random') {
   const text = String(phrase || '').trim();
-  if (!text || text.length > 120) throw new Error('Escribe una frase de hasta 120 caracteres');
+  if (!text || text.length > MAX_PHRASE) throw new Error('Escribe una frase de hasta ' + MAX_PHRASE + ' caracteres');
   const silent = musicMode === 'none';
   const tracks = silent ? [] : await listMusic();
   if (!silent && !tracks.length) throw new Error('No hay canciones en la biblioteca de B‑Edit; agrega música antes de crear un video');
@@ -486,7 +497,7 @@ export async function listPhraseDrafts() {
   const out = [];
   for (const id of await fs.readdir(DRAFTS).catch(() => [])) {
     const d = await readDraftRaw(id);
-    if (d && !d.deleted) out.push({ id: d.id, phrase: d.phrase, fontStyle: d.fontStyle || 'montserrat', textStyle: d.textStyle || 'blanco-grueso', typographyVersion: d.typographyVersion || 0, status: d.status, progress: d.progress, approved: !!d.approved, published: !!d.published, createdAt: d.createdAt, updatedAt: d.updatedAt, duration: d.duration, warning: d.warning, error: d.error, musicName: d.musicName, events: d.events });
+    if (d && !d.deleted) out.push({ id: d.id, phrase: d.phrase, fontStyle: d.fontStyle || 'montserrat', textStyle: d.textStyle || 'blanco-grueso', textBox: d.textBox || null, typographyVersion: d.typographyVersion || 0, status: d.status, progress: d.progress, approved: !!d.approved, published: !!d.published, createdAt: d.createdAt, updatedAt: d.updatedAt, duration: d.duration, warning: d.warning, error: d.error, musicName: d.musicName, events: d.events });
   }
   return out.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
@@ -537,21 +548,24 @@ export async function applyPhraseDraftTypography(id, input) {
   const draft = await readDraftRaw(id);
   if (!draft || draft.deleted || draft.status !== 'listo') throw new Error('El video debe estar listo para cambiar el texto');
   const phrase = String(input.phrase ?? draft.phrase).trim();
-  if (!phrase || phrase.length > 120) throw new Error('La frase debe tener entre 1 y 120 caracteres');
+  if (!phrase || phrase.length > MAX_PHRASE) throw new Error('La frase debe tener entre 1 y ' + MAX_PHRASE + ' caracteres');
   const fontStyle = 'montserrat-heavy';
   const textStyle = String(input.textStyle ?? draft.textStyle ?? 'blanco-grueso');
   if (!TEXT_STYLES[textStyle]) throw new Error('Ese estilo de texto no existe');
   const musicName = String(input.musicName ?? draft.musicName ?? '');
   if (musicName && !await musicByName(musicName)) throw new Error('Esa canción no está disponible');
   if (active.has(id)) throw new Error('El video está ocupado en otra operación');
-  if (textStyle === (draft.textStyle || 'blanco-grueso') && phrase === draft.phrase && musicName === draft.musicName && draft.typographyVersion === 3) return draft;
+  const textBox = input.textBox === undefined ? (draft.textBox || null) : normalizeTextBox(input.textBox);
+  const sameBox = JSON.stringify(textBox) === JSON.stringify(draft.textBox || null);
+  if (textStyle === (draft.textStyle || 'blanco-grueso') && phrase === draft.phrase && musicName === draft.musicName && sameBox && draft.typographyVersion === 3) return draft;
   active.set(id, true);
   const dir = draftDir(id), finalFile = path.join(dir, 'final.mp4');
   const tempFile = path.join(dir, `final.text-${crypto.randomBytes(4).toString('hex')}.mp4`);
   try {
     const baseFile = await ensurePhraseBase(draft);
-    await composePhraseOutput({ draft, baseFile, outputFile: tempFile, phrase, textStyle, musicName });
+    await composePhraseOutput({ draft, baseFile, outputFile: tempFile, phrase, textStyle, musicName, textBox });
     await fs.rename(tempFile, finalFile);
+    draft.textBox = textBox;
     draft.phrase = phrase; draft.fontStyle = fontStyle; draft.textStyle = textStyle; draft.musicName = musicName; draft.typographyVersion = 3;
     if (input.preserveState !== true) { draft.approved = false; draft.published = false; }
     draft.updatedAt = new Date().toISOString();
@@ -566,7 +580,7 @@ export async function editQueuedPhrase(id, phrase) {
   const queued = renderQueue.find((item) => item.id === id && item.status === 'en_cola');
   if (!queued || !active.has(id)) throw new Error('Este video ya empezó a renderizarse o ya no está en la cola.');
   const text = String(phrase || '').trim();
-  if (!text || text.length > 120) throw new Error('La frase debe tener entre 1 y 120 caracteres');
+  if (!text || text.length > MAX_PHRASE) throw new Error('La frase debe tener entre 1 y ' + MAX_PHRASE + ' caracteres');
   return withQueueLock(id, async () => {
     if (!renderQueue.includes(queued) || queued.status !== 'en_cola') throw new Error('Este video ya empezó a renderizarse o ya no está en la cola.');
     const { plan, music } = await chooseFreshMix(text, [queued.musicName], { music: !!queued.musicName });
@@ -586,7 +600,7 @@ export async function editPhraseDraft(id, input) {
   if (!draft || draft.deleted) return null;
   if (active.has(id)) throw new Error('El video todavía se está renderizando');
   const phrase = String(input.phrase ?? draft.phrase).trim();
-  if (!phrase || phrase.length > 120) throw new Error('La frase debe tener entre 1 y 120 caracteres');
+  if (!phrase || phrase.length > MAX_PHRASE) throw new Error('La frase debe tener entre 1 y ' + MAX_PHRASE + ' caracteres');
   const fontStyle = 'montserrat-heavy';
   if (!Array.isArray(input.events) || input.events.length < 1 || input.events.length > 8) throw new Error('La mezcla debe tener entre 1 y 8 tomas');
   const index = await libraryIndex();

@@ -295,12 +295,12 @@ const server = http.createServer(async (req, res) => {
       }
       if (sub === 'music' && req.method === 'PATCH') {
         let body; try { body = JSON.parse((await readBody(req)).toString('utf8')); } catch { return send(res, 400, { error: 'Cuerpo no es JSON' }); }
-        try { const next = await applyPhraseDraftMusic(draftId, body.musicName); return send(res, 200, { ok: true, id: next.id, musicName: next.musicName }); }
+        try { const next = await applyPhraseDraftMusic(draftId, body.musicName); return send(res, 200, { ok: true, id: next.id, musicName: next.musicName}); }
         catch (e) { return send(res, 409, { error: e.message }); }
       }
       if (sub === 'typography' && req.method === 'PATCH') {
         let body; try { body = JSON.parse((await readBody(req)).toString('utf8')); } catch { return send(res, 400, { error: 'Cuerpo no es JSON' }); }
-        try { const next = await applyPhraseDraftTypography(draftId, body); return send(res, 200, { ok: true, id: next.id, phrase: next.phrase, fontStyle: next.fontStyle, textStyle: next.textStyle, musicName: next.musicName }); }
+        try { const next = await applyPhraseDraftTypography(draftId, body); return send(res, 200, { ok: true, id: next.id, phrase: next.phrase, fontStyle: next.fontStyle, textStyle: next.textStyle, musicName: next.musicName, textBox: next.textBox || null }); }
         catch (e) { return send(res, 409, { error: e.message }); }
       }
       if (sub === 'regenerate' && req.method === 'POST') {

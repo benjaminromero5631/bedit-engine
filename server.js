@@ -16,7 +16,7 @@ import Busboy from 'busboy';
 import { zernioEnabled } from './zernio.js';
 import { fireApproveHook, initDirs, createJob, updateJob, enqueue, cancelJob, readJob, recover, cleanup, listMusic, musicByName, getDefaultMusic, setDefaultMusic, pickMusic, pickWordCardDefault, push, notifyPhone, countPendingApprovals, JOBS, MUSIC, BROLL } from './jobs.js';
 import { addBroll, brollFile, deleteBroll, listBroll, suggestBroll } from './broll.js';
-import { initPhraseBroll, listPhraseClips, phraseClipFile, addPhraseClip, phraseFileDigest, updatePhraseClipTags, updatePhraseClipTagsBatch, deletePhraseClip, createPhraseDraft, listPhraseDrafts, getPhraseDraft, phraseDraftBaseFile, editPhraseDraft, editQueuedPhrase, applyPhraseDraftMusic, applyPhraseDraftTypography, regeneratePhraseDraft, setPhraseDraftState, removePhraseDraft, phraseDraftFile } from './phraseBroll.js';
+import { initPhraseBroll, listPhraseClips, phraseClipFile, addPhraseClip, phraseFileDigest, updatePhraseClipTags, updatePhraseClipTagsBatch, deletePhraseClip, createPhraseDraft, listPhraseDrafts, publishPhraseDraft, getPhraseDraft, phraseDraftBaseFile, editPhraseDraft, editQueuedPhrase, applyPhraseDraftMusic, applyPhraseDraftTypography, regeneratePhraseDraft, setPhraseDraftState, removePhraseDraft, phraseDraftFile } from './phraseBroll.js';
 import { initConversacion, listConversacionSources, getConversacionSource, conversacionCleanFile, conversacionClipFile, createConversacionSource, addConversacionClip, updateConversacionClip, removeConversacionClip, swapConversacionSpeakerColors, setConversacionPhraseSpeaker, startConversacionClipsRender, setConversacionClipState, removeConversacionSource, countConversacionPendingApprovals } from './conversacion.js';
 
 const TOKEN = process.env.BEDIT_TOKEN;
@@ -253,7 +253,7 @@ const server = http.createServer(async (req, res) => {
       try { const removed = await deletePhraseClip(phraseClipMatch[1]); return send(res, removed ? 200 : 404, removed ? { ok: true } : { error: 'No existe ese clip' }); }
       catch (e) { return send(res, 409, { error: e.message }); }
     }
-    if (p === '/phrase-broll/drafts' && req.method === 'GET') return send(res, 200, { drafts: await listPhraseDrafts() });
+    if (p === '/phrase-broll/drafts' && req.method === 'GET') return send(res, 200, { drafts: await listPhraseDrafts(), zernioEnabled: zernioEnabled() });
     if (p === '/phrase-broll/drafts' && req.method === 'POST') {
       let body; try { body = JSON.parse((await readBody(req)).toString('utf8')); } catch { return send(res, 400, { error: 'Cuerpo no es JSON' }); }
       try { const draft = await createPhraseDraft(body.phrase, body.musicMode); return send(res, 202, { id: draft.id, status: draft.status }); }
@@ -268,7 +268,7 @@ const server = http.createServer(async (req, res) => {
       const mime = { mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', aac: 'audio/aac', ogg: 'audio/ogg', flac: 'audio/flac' }[ext] || 'application/octet-stream';
       return streamFile(req, res, track.path, mime, track.name, 'inline');
     }
-    let phraseDraftMatch = p.match(/^\/phrase-broll\/drafts\/([a-f0-9]{16})(?:\/(result|base|edit|queue|music|typography|regenerate|state))?$/);
+    let phraseDraftMatch = p.match(/^\/phrase-broll\/drafts\/([a-f0-9]{16})(?:\/(result|base|edit|queue|music|typography|regenerate|state|publish))?$/);
     if (phraseDraftMatch) {
       const [, draftId, sub] = phraseDraftMatch;
       const draft = await getPhraseDraft(draftId);
@@ -301,6 +301,11 @@ const server = http.createServer(async (req, res) => {
       if (sub === 'typography' && req.method === 'PATCH') {
         let body; try { body = JSON.parse((await readBody(req)).toString('utf8')); } catch { return send(res, 400, { error: 'Cuerpo no es JSON' }); }
         try { const next = await applyPhraseDraftTypography(draftId, body); return send(res, 200, { ok: true, id: next.id, phrase: next.phrase, fontStyle: next.fontStyle, textStyle: next.textStyle, musicName: next.musicName, textBox: next.textBox || null }); }
+        catch (e) { return send(res, 409, { error: e.message }); }
+      }
+      if (sub === 'publish' && req.method === 'POST') {
+        let body = {}; try { body = JSON.parse((await readBody(req)).toString('utf8') || '{}'); } catch { return send(res, 400, { error: 'Cuerpo no es JSON' }); }
+        try { const next = await publishPhraseDraft(draftId, { caption: body.caption, publishNow: body.publishNow === true, platforms: pickPlatforms(body.platforms), scheduleAt: pickAt(body.scheduleAt), tiktokDraft: body.tiktokDraft === true, force: body.force === true }); return send(res, 202, { ok: true, zernio: next.zernio }); }
         catch (e) { return send(res, 409, { error: e.message }); }
       }
       if (sub === 'regenerate' && req.method === 'POST') {

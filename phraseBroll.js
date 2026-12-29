@@ -5,7 +5,8 @@ import crypto from 'node:crypto';
 import { createCanvas } from '@napi-rs/canvas';
 import { run, probe } from './media.js';
 import { registerFonts } from './fonts.js';
-import { listMusic, musicByName } from './jobs.js';
+import { listMusic, musicByName, notifyPhone } from './jobs.js';
+import { zernioEnabled, scheduleVideo } from './zernio.js';
 
 const ROOT = path.join(process.env.DATA_DIR || '/data', 'phrase-broll');
 const LIB = path.join(ROOT, 'library');
@@ -497,7 +498,7 @@ export async function listPhraseDrafts() {
   const out = [];
   for (const id of await fs.readdir(DRAFTS).catch(() => [])) {
     const d = await readDraftRaw(id);
-    if (d && !d.deleted) out.push({ id: d.id, phrase: d.phrase, fontStyle: d.fontStyle || 'montserrat', textStyle: d.textStyle || 'blanco-grueso', textBox: d.textBox || null, typographyVersion: d.typographyVersion || 0, status: d.status, progress: d.progress, approved: !!d.approved, published: !!d.published, createdAt: d.createdAt, updatedAt: d.updatedAt, duration: d.duration, warning: d.warning, error: d.error, musicName: d.musicName, events: d.events });
+    if (d && !d.deleted) out.push({ id: d.id, phrase: d.phrase, fontStyle: d.fontStyle || 'montserrat', textStyle: d.textStyle || 'blanco-grueso', textBox: d.textBox || null, zernio: d.zernio || null, caption: d.caption || '', typographyVersion: d.typographyVersion || 0, status: d.status, progress: d.progress, approved: !!d.approved, published: !!d.published, createdAt: d.createdAt, updatedAt: d.updatedAt, duration: d.duration, warning: d.warning, error: d.error, musicName: d.musicName, events: d.events });
   }
   return out.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
@@ -669,4 +670,38 @@ export async function phraseDraftFile(id) {
   if (!draft || draft.status !== 'listo') return null;
   const file = path.join(draftDir(id), 'final.mp4');
   return await fs.stat(file).catch(() => null) ? file : null;
+}
+
+
+/** Publica o programa el video final del borrador en Zernio (Instagram + TikTok), igual que la edición automática. */
+export async function publishPhraseDraft(id, opts = {}) {
+  if (!zernioEnabled()) throw new Error('Zernio no está configurado en el servidor');
+  const draft = await readDraftRaw(id);
+  if (!draft || draft.deleted) throw new Error('No existe ese borrador');
+  if (draft.status !== 'listo') throw new Error('El render todavía no está listo');
+  if (active.has(id)) throw new Error('Espera a que termine la operación actual');
+  if (draft.zernio?.status === 'programando') throw new Error('Ya se está programando');
+  if (draft.zernio?.postId && opts.force !== true) throw new Error('Este video ya está programado en redes');
+  const file = path.join(draftDir(id), 'final.mp4');
+  if (!await fs.stat(file).catch(() => null)) throw new Error('Falta el MP4 final; renderiza el borrador');
+  const platforms = Array.isArray(opts.platforms) && opts.platforms.length ? opts.platforms : null;
+  const onlyTikTok = platforms && platforms.every((x) => x === 'tiktok');
+  let caption = String(opts.caption || '').trim().slice(0, 2200);
+  if (!caption && !onlyTikTok) caption = String(draft.phrase || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  draft.caption = caption; draft.zernio = { status: 'programando' }; draft.updatedAt = new Date().toISOString();
+  await saveDraft(draft);
+  (async () => {
+    try {
+      const r = await scheduleVideo({ file, caption, publishNow: opts.publishNow === true, only: platforms, at: opts.scheduleAt || null, draft: opts.tiktokDraft === true });
+      const d = await readDraftRaw(id);
+      if (d) { d.zernio = { status: 'programado', ...r }; d.approved = true; d.published = true; d.updatedAt = new Date().toISOString(); await saveDraft(d); }
+      const hora = new Date(r.scheduledFor).toLocaleString('es-CL', { timeZone: process.env.ZERNIO_TZ || 'America/Santiago', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+      await notifyPhone({ title: 'Programado (Frase + B-roll)', body: hora + ' · ' + r.platforms.join(' + '), tags: 'calendar' });
+    } catch (e) {
+      const d = await readDraftRaw(id).catch(() => null);
+      if (d) { d.zernio = { status: 'error', error: String(e.message).slice(0, 300) }; await saveDraft(d); }
+      await notifyPhone({ title: 'No se pudo programar (Frase + B-roll)', body: String(e.message).slice(0, 200), tags: 'warning' }).catch(() => {});
+    }
+  })();
+  return draft;
 }
